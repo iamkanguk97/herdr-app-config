@@ -2,7 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SEASONS, seasonFor } from "../mods/seasons/season.js";
 
-// Local-time dates: the app reads the machine's clock, and so do these tests.
 const day = (year, month, date, hour = 12) => new Date(year, month - 1, date, hour);
 
 test("SEASONS lists the four seasons in calendar order from spring", () => {
