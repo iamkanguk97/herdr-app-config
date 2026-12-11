@@ -1,0 +1,14 @@
+{
+  "name": "herdr-app-config",
+  "version": "0.0.0",
+  "private": true,
+  "description": "My Herdr app setup: a layout, panels, keys and seasonal themes with seasonal effects.",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.js\""
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
