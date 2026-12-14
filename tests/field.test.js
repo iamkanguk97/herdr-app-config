@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  rng, countFor, createField, markDrawn, arm, step, particles, TOP, MARGIN, TICK, FADE,
+  rng, countFor, createField, markDrawn, arm, step, particles, TICK, FADE,
 } from "../mods/seasons/field.js";
 
 const FALL = {
@@ -19,6 +19,9 @@ const AREA = { w: 1000, h: 1000 };
 const T0 = 1_000_000;
 
 const fall = (field) => particles(field, true).filter((p) => p.shape === "dot");
+const every = (field) => particles(field, true);
+// A replacement for one that left the window, placed above it and not started yet.
+const waiting = (p) => p.y < 0 && p.to === null;
 const ids = (list) => list.map((p) => p.id);
 const armed = (layers) => {
   const field = createField({ layers }, AREA, 1, 1);
@@ -44,7 +47,7 @@ test("countFor scales with area and amount", () => {
 
 test("countFor widens the area for sideways drift", () => {
   const drifting = { ...FALL, drift: 0.5 };
-  const span = 0.5 * (AREA.h - TOP + MARGIN);
+  const span = 0.5 * AREA.h;
   assert.equal(countFor(drifting, AREA, 1), Math.round((100 * (AREA.w + span) * AREA.h) / 1e6));
 });
 
@@ -63,15 +66,33 @@ test("a new epoch gives new element ids", () => {
   assert.ok(ids(particles(b, true)).every((id) => !seen.has(id)));
 });
 
-test("a new field is spread over the window, hidden and not moving yet", () => {
+test("a new field is spread over the window and just above it, hidden and not moving yet", () => {
   const list = particles(createField({ layers: [FALL, FLOAT] }, AREA, 1, 1), true);
   assert.equal(list.length, 120);
   for (const p of list) {
     assert.ok(p.x >= 0 && p.x <= AREA.w, `x ${p.x}`);
-    assert.ok(p.y >= TOP && p.y <= AREA.h, `y ${p.y}`);
+    const top = p.shape === "dot" ? -(80 * 1.5 * TICK) / 1000 : 0;
+    assert.ok(p.y >= top && p.y <= AREA.h, `y ${p.y}`);
     assert.equal(p.shown, false);
     if (p.shape === "dot") assert.equal(p.to, null);
   }
+});
+
+test("a new field keeps the top of the window filled until the first replacements arrive", () => {
+  const at = T0 + 2000;
+  let top = 0;
+  let middle = 0;
+  for (let epoch = 1; epoch <= 6; epoch++) {
+    const field = createField({ layers: [FALL] }, AREA, 1, epoch);
+    markDrawn(field);
+    arm(field, T0);
+    for (const p of fall(field)) {
+      const y = p.y + ((p.to.y - p.y) * (at - T0 - p.delay)) / p.duration;
+      if (y >= 0 && y < 100) top++;
+      if (y >= 500 && y < 600) middle++;
+    }
+  }
+  assert.ok(top >= 0.6 * middle, `top ${top}, middle ${middle}`);
 });
 
 test("arm shows particles on screen and starts them at once, each at its own speed", () => {
@@ -79,7 +100,7 @@ test("arm shows particles on screen and starts them at once, each at its own spe
   assert.ok(particles(field, true).every((p) => p.shown));
   assert.equal(fall(field).length, 100);
   for (const p of fall(field)) {
-    assert.ok(p.to.y > AREA.h + MARGIN, `to.y ${p.to.y}`);
+    assert.ok(p.to.y > 2 * AREA.h, `to.y ${p.to.y}`);
     assert.equal(p.to.x, p.x);
     const speed = ((p.to.y - p.y) / p.duration) * 1000;
     assert.ok(speed >= 40 - 1e-9 && speed <= 80 + 1e-9, `speed ${speed}`);
@@ -151,6 +172,49 @@ test("particles that left the window start again above it after spread-out delay
   assert.ok(fall(field).every((p) => p.to !== null && p.shown));
 });
 
+const ONE = { ...FALL, perMegapixel: 1 };
+const TURNING = { ...ONE, shape: "petal", spin: [5000, 9000] };
+// When an armed particle that started at T0 has fallen `by` pixels.
+const after = (p, by) => T0 + p.delay + (by / (p.to.y - p.y)) * p.duration;
+
+test("a particle is replaced as soon as it is out of sight below", () => {
+  const field = armed([ONE]);
+  const [p] = every(field);
+  step(field, after(p, AREA.h - 1 - p.y), AREA);
+  assert.deepEqual(ids(every(field)), [p.id]);
+  step(field, after(p, AREA.h + 1 - p.y), AREA);
+  assert.ok(!ids(every(field)).includes(p.id));
+});
+
+test("a turning shape is kept until its corners are out of sight", () => {
+  const field = armed([TURNING]);
+  const [p] = every(field);
+  step(field, after(p, AREA.h + p.size / 4 - 1 - p.y), AREA);
+  assert.deepEqual(ids(every(field)), [p.id]);
+  step(field, after(p, AREA.h + p.size / 4 + 1 - p.y), AREA);
+  assert.ok(!ids(every(field)).includes(p.id));
+});
+
+test("a drifting particle is replaced once it and its sway are out of sight to the right", () => {
+  const field = armed([{ ...FALL, drift: 2 }]);
+  const toRight = (p, px) => (AREA.w + Math.abs(p.sway.from) + px - p.x) / 2;
+  const p = fall(field).find((q) => q.x > 0 && toRight(q, 1) < AREA.h - q.y - 100);
+  step(field, after(p, toRight(p, -1)), AREA);
+  assert.ok(ids(fall(field)).includes(p.id));
+  step(field, after(p, toRight(p, 1)), AREA);
+  assert.ok(!ids(fall(field)).includes(p.id));
+});
+
+test("a particle placed above the window waits just out of sight", () => {
+  const field = armed([ONE, TURNING]);
+  step(field, T0 + 120_000, AREA);
+  assert.equal(every(field).length, 2);
+  for (const p of every(field)) {
+    const bottom = p.y + p.size * (p.spin ? 1.25 : 1);
+    assert.ok(bottom <= 0 && bottom > -1, `bottom ${bottom}`);
+  }
+});
+
 test("a wider window gets new particles in the added strip that move at once", () => {
   const field = armed([FALL]);
   const before = fall(field);
@@ -164,7 +228,7 @@ test("a wider window gets new particles in the added strip that move at once", (
   assert.equal(added.length, 50);
   for (const p of added) {
     assert.ok(p.x >= 1000 && p.x <= 1500, `x ${p.x}`);
-    assert.ok(p.y >= TOP && p.y <= 1000, `y ${p.y}`);
+    assert.ok(p.y >= 0 && p.y <= 1000, `y ${p.y}`);
     assert.equal(p.delay, 0);
   }
 });
@@ -176,13 +240,13 @@ test("a narrower window fades out the extra particles still in it, then drops th
   const fading = fall(field).filter((p) => !p.shown && p.to);
   assert.ok(fading.length > 10, `fading ${fading.length}`);
   for (const p of fading) {
-    assert.ok(p.x <= 500 + MARGIN, `x ${p.x}`);
+    assert.ok(p.x <= 500 + Math.abs(p.sway.from), `x ${p.x}`);
     assert.deepEqual(p.to, targets.get(p.id));
   }
   markDrawn(field);
   step(field, T0 + 100 + FADE, { w: 500, h: 1000 });
   assert.equal(fall(field).length, 50);
-  assert.ok(fall(field).every((p) => p.shown));
+  assert.ok(fall(field).every((p) => p.shown || waiting(p)));
 });
 
 test("a lower amount keeps the remaining particles where they are", () => {
@@ -197,7 +261,11 @@ test("a lower amount keeps the remaining particles where they are", () => {
   step(field, T0 + 100 + FADE, AREA);
   const kept = fall(field);
   assert.equal(kept.length, 50);
-  for (const p of kept) assert.deepEqual(p, before.get(p.id));
+  for (const p of kept) {
+    if (before.has(p.id)) assert.deepEqual(p, before.get(p.id));
+    else assert.ok(waiting(p));
+  }
+  assert.ok(kept.filter((p) => before.has(p.id)).length >= 45);
 });
 
 test("a higher amount adds particles across the window that move at once", () => {
@@ -213,7 +281,7 @@ test("a higher amount adds particles across the window that move at once", () =>
   const added = fall(field).filter((p) => !before.some((b) => b.id === p.id));
   assert.equal(added.length, 100);
   for (const p of added) {
-    assert.ok(p.x >= 0 && p.x <= AREA.w && p.y >= TOP && p.y <= AREA.h);
+    assert.ok(p.x >= 0 && p.x <= AREA.w && p.y >= 0 && p.y <= AREA.h);
     assert.ok(p.shown && p.to !== null);
     assert.equal(p.delay, 0);
   }

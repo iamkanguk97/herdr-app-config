@@ -1,10 +1,11 @@
 // No herdr import: tests run this file under plain Node.
 // Positions are window pixels; y grows downward.
 
-export const TOP = -60;
-export const MARGIN = 60;
 export const TICK = 1500;
 export const FADE = 800;
+// A new field also starts particles above the window, as far as they fall while a replacement waits there
+// (a tick, then half a tick of delay on average), so the top does not empty before replacements arrive.
+const LEAD = 1.5 * TICK;
 // Far enough that a falling particle never stops on screen, even if the window grows.
 const MIN_DIST = 3000;
 
@@ -21,7 +22,9 @@ export function rng(seed) {
 
 const between = (r, [lo, hi]) => lo + r() * (hi - lo);
 
-const driftSpan = (def, h) => (def.kind === "fall" ? (def.drift ?? 0) * (h - TOP + MARGIN) : 0);
+const driftSpan = (def, h) => (def.kind === "fall" ? (def.drift ?? 0) * h : 0);
+// How far past its box a particle still shows: a turning shape's corners reach out about a quarter of its size.
+const reach = (def, size) => (def.spin ? size / 4 : 0);
 
 export function countFor(def, area, amount) {
   return Math.round((def.perMegapixel * amount * (area.w + driftSpan(def, area.h)) * area.h) / 1e6);
@@ -35,7 +38,7 @@ export function createField(effect, area, amount, epoch) {
     cover: { w: area.w, h: area.h },
     layers: effect.layers.map((def) => ({ def, slots: [] })),
   };
-  const all = { x0: 0, x1: area.w, y0: TOP, y1: area.h };
+  const all = { x0: 0, x1: area.w, y0: 0, y1: area.h, lead: true };
   field.layers.forEach((layer, li) => {
     const n = countFor(layer.def, area, amount);
     for (let i = 0; i < n; i++) layer.slots.push(place(field, li, i, all));
@@ -50,7 +53,7 @@ function place(field, li, i, region) {
   const slot = { i, id: `${field.epoch}-${seq}`, size: between(r, def.size), tone: Math.floor(r() * 1e6) };
   if (def.kind === "float") {
     slot.x = between(r, [region.x0, region.x1]);
-    slot.y = between(r, [Math.max(0, region.y0), region.y1]);
+    slot.y = between(r, [region.y0, region.y1]);
     slot.wander = {
       x: swing(r, def.wander.amp, def.wander.period),
       y: swing(r, def.wander.amp, def.wander.period),
@@ -61,9 +64,11 @@ function place(field, li, i, region) {
   }
   const span = driftSpan(def, field.cover.h);
   slot.x = between(r, [region.x0 - span, region.x1]);
-  slot.y = region.above ? TOP - slot.size : between(r, [region.y0, region.y1]);
+  const along = region.above ? 0 : r();
   slot.v = between(r, def.speed);
-  slot.dist = Math.max(MIN_DIST, 2 * (field.cover.h - TOP + MARGIN));
+  const top = region.y0 - (region.lead ? (slot.v * LEAD) / 1000 : 0);
+  slot.y = region.above ? -(slot.size + reach(def, slot.size)) : top + along * (region.y1 - top);
+  slot.dist = Math.max(MIN_DIST, 3 * field.cover.h);
   slot.duration = Math.round((slot.dist / slot.v) * 1000);
   // Only a particle out of sight waits; spread over a tick, the ones placed together don't start as a row.
   slot.delay = region.above ? Math.floor(r() * TICK) : 0;
@@ -105,7 +110,8 @@ function gone(def, s, now, cover) {
   if (t <= 0) return false;
   if (t >= s.duration) return true;
   const fallen = (s.v * t) / 1000;
-  return s.y + fallen > cover.h + MARGIN || s.x + (def.drift ?? 0) * fallen > cover.w + MARGIN;
+  const r = reach(def, s.size);
+  return s.y + fallen - r > cover.h || s.x + (def.drift ?? 0) * fallen - Math.abs(s.sway.from) - r > cover.w;
 }
 
 // Called every TICK and when the amount changes: starts what the last step placed above the window,
@@ -116,8 +122,8 @@ export function step(field, now, area) {
   let armSoon = false;
   const grown = grownRegion(field.cover, area);
   if (area.w !== field.cover.w || area.h !== field.cover.h) field.cover = { w: area.w, h: area.h };
-  const above = { x0: 0, x1: area.w, y0: TOP, y1: TOP, above: true };
-  const onScreen = grown ?? { x0: 0, x1: area.w, y0: TOP, y1: area.h };
+  const above = { x0: 0, x1: area.w, above: true };
+  const onScreen = grown ?? { x0: 0, x1: area.w, y0: 0, y1: area.h };
 
   field.layers.forEach((layer, li) => {
     const { def } = layer;
@@ -154,7 +160,7 @@ export function step(field, now, area) {
 }
 
 function grownRegion(cover, area) {
-  if (area.w > cover.w) return { x0: cover.w, x1: area.w, y0: TOP, y1: area.h };
+  if (area.w > cover.w) return { x0: cover.w, x1: area.w, y0: 0, y1: area.h };
   if (area.h > cover.h) return { x0: 0, x1: area.w, y0: cover.h, y1: area.h };
   return null;
 }
