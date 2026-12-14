@@ -18,7 +18,8 @@ const ORIGIN = { x: 12, y: 40 };
 const FALLBACK = { w: 2560, h: 1600 };
 // New particles render once at their start before they get a target, so the move is animated.
 const ARM_AFTER = 80;
-const WAKE_POLL = 300;
+// Herdr may not re-render when the window becomes active again, so a paused view checks for itself.
+const WAKE_POLL = 2000;
 // Appearing quickly reads as an answer to a change; leaving slowly reads as calm. Small or dark particles
 // are noticed only near full opacity, so the fade-in is short.
 const FADE_IN = 200;
@@ -49,8 +50,9 @@ export default class Seasons extends View {
 
     const want = wanted(options, season);
     if (!want) this.stop(cx);
+    else if (!showing()) this.pause(cx);
     else if (!this.ticker) this.start(cx);
-    else if (showing() && !fits(this.field, want)) this.tickNow(cx);
+    else if (!fits(this.field, want)) this.tickNow(cx);
     const dark = settings().dark !== false;
     const list = this.fading.flatMap(({ field, ms }) => particles(field, dark).map((p) => ({ ...p, shown: false, out: ms })));
     if (this.field) {
@@ -61,6 +63,8 @@ export default class Seasons extends View {
   }
 
   start(cx) {
+    this.waking?.cancel();
+    this.waking = null;
     this.ticker = cx.timer.every(TICK, (cx) => this.tick(cx));
     this.tickNow(cx);
   }
@@ -74,11 +78,24 @@ export default class Seasons extends View {
   }
 
   stop(cx) {
+    this.halt();
+    this.waking?.cancel();
+    this.waking = null;
+    this.fadeOut(cx);
+  }
+
+  pause(cx) {
+    this.halt();
+    this.fadeOut(cx);
+    this.waking ??= cx.timer.every(WAKE_POLL, (cx) => {
+      if (showing()) cx.notify();
+    });
+  }
+
+  halt() {
     this.ticker?.cancel();
     this.soon?.cancel();
-    this.waking?.cancel();
-    this.ticker = this.soon = this.waking = null;
-    this.fadeOut(cx);
+    this.ticker = this.soon = null;
   }
 
   // The particles keep moving while they fade, then go.
@@ -102,17 +119,8 @@ export default class Seasons extends View {
       return;
     }
     if (!showing()) {
-      if (this.field) {
-        this.fadeOut(cx);
-        cx.notify();
-      }
-      // Come back quickly when the window does; a tick is too slow for that.
-      this.waking ??= cx.timer.every(WAKE_POLL, (cx) => {
-        if (!showing()) return;
-        this.waking.cancel();
-        this.waking = null;
-        this.tick(cx);
-      });
+      this.pause(cx);
+      cx.notify();
       return;
     }
     cx.spawn(async (cx) => {
