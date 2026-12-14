@@ -215,31 +215,14 @@ async function readSize() {
 // Every moving part is named: an unnamed element is identified by its place in the tree, and a particle
 // removed ahead of it would hand its fade, sway or spin to the next particle.
 function draw(p) {
-  const name = (part) => `${p.id}:${part}`;
   const at = p.to ?? p;
-  const anchor = div().id(p.id).absolute().left(at.x - ORIGIN.x).top(at.y - ORIGIN.y).w(0).h(0);
-  const fade = div().id(name("fade")).absolute().top(0).left(0)
-    .opacity(p.shown ? 1 : 0)
+  const anchor = div().id(p.id).absolute().left(at.x - ORIGIN.x).top(at.y - ORIGIN.y).w(0).h(0)
+    .opacity(p.shown ? (p.wander ? 1 : p.opacity) : 0)
     .transition("opacity", p.shown ? { duration: FADE_IN, easing: "ease-out" } : { duration: p.out ?? FADE, easing: "ease-in-out" });
-  if (p.wander) {
-    return anchor.child(fade.child(
-      div().id(name("wx")).absolute().top(0).loop("left", p.wander.x).child(
-        div().id(name("wy")).absolute().left(0).loop("top", p.wander.y).child(body(p, name).loop("opacity", p.blink)),
-      ),
-    ));
-  }
+  const shape = (p.shape === "dot" ? div().rounded_full().bg(p.color) : svg(`mods/${MOD}/shapes/${p.shape}.svg`).text_color(p.color))
+    .id(`${p.id}:shape`).absolute().size(p.size);
+  if (p.wander) return anchor.child(shape.loop("left", p.wander.x).loop("top", p.wander.y).loop("opacity", p.blink));
   const motion = { duration: p.duration, delay: p.delay, easing: "linear" };
-  return anchor
-    .transition("top", motion)
-    .transition("left", motion)
-    .child(fade.child(
-      div().id(name("sway")).absolute().top(0).loop("left", { ...p.sway, easing: "ease-in-out" })
-        .child(body(p, name).opacity(p.opacity)),
-    ));
-}
-
-function body(p, name) {
-  if (p.shape === "dot") return div().id(name("body")).absolute().top(0).left(0).size(p.size).rounded_full().bg(p.color);
-  const shape = svg(`mods/${MOD}/shapes/${p.shape}.svg`).id(name("shape")).size(p.size).text_color(p.color);
-  return div().id(name("body")).absolute().top(0).left(0).child(p.spin ? shape.spin(p.spin) : shape);
+  return anchor.transition("top", motion).transition("left", motion)
+    .child((p.spin ? shape.spin(p.spin) : shape).top(0).loop("left", p.sway));
 }

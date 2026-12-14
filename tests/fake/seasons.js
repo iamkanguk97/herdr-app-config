@@ -68,6 +68,7 @@ export function mount() {
       await flush();
     },
     repeating: () => [...timers].filter((t) => t.repeat).map((t) => t.ms),
+    particles: () => tree.kids,
     shown: () => tree.kids.filter((p) => !hidden(p)).length,
   };
 }
