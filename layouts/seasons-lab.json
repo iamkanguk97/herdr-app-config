@@ -1,0 +1,74 @@
+{
+  "id": "root",
+  "type": "row",
+  "title": "Seasons lab",
+  "divider": { "width": 1, "color": "border" },
+  "options": {
+    "season": {
+      "kind": "choice",
+      "label": "Season",
+      "description": "Auto follows the month: Mar–May spring, Jun–Aug summer, Sep–Nov autumn, Dec–Feb winter.",
+      "default": "auto",
+      "choices": [
+        { "value": "auto", "label": "Auto" },
+        { "value": "spring", "label": "Spring" },
+        { "value": "summer", "label": "Summer" },
+        { "value": "autumn", "label": "Autumn" },
+        { "value": "winter", "label": "Winter" }
+      ]
+    },
+    "season_colors": {
+      "kind": "switch",
+      "label": "Seasonal colors",
+      "description": "Switch to the season's light and dark themes when the season changes.",
+      "default": true
+    },
+    "effects": {
+      "kind": "choice",
+      "label": "Seasonal effect",
+      "description": "How much falls over the window.",
+      "default": "normal",
+      "choices": [
+        { "value": "off", "label": "Off" },
+        { "value": "light", "label": "Light" },
+        { "value": "normal", "label": "Normal" },
+        { "value": "heavy", "label": "Heavy" }
+      ]
+    }
+  },
+  "floating": [{ "id": "seasons", "content": { "mod": "seasons" }, "edge": "top", "align": "start" }],
+  "children": [
+    {
+      "id": "sidebar",
+      "type": "column",
+      "size": { "px": 240 },
+      "min": 40,
+      "max": 480,
+      "divider": { "width": 1, "color": "border" },
+      "children": [
+        { "id": "spaces", "type": "block", "content": { "mod": "spaces" } },
+        { "id": "agents", "type": "block", "content": { "mod": "agents" } }
+      ]
+    },
+    {
+      "id": "work",
+      "type": "column",
+      "children": [
+        { "id": "tabs", "type": "block", "size": { "px": 30 }, "content": { "mod": "tabs" } },
+        {
+          "id": "main",
+          "type": "block",
+          "content": {
+            "tab": "active",
+            "pane": {
+              "gap": 6,
+              "radius": 6,
+              "border": { "width": 1, "color": "border" },
+              "focus": { "width": 1, "color": "accent" }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
