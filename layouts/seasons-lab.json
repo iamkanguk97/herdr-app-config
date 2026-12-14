@@ -7,14 +7,14 @@
     "season": {
       "kind": "choice",
       "label": "Season",
-      "description": "Auto follows the month: Mar–May spring, Jun–Aug summer, Sep–Nov autumn, Dec–Feb winter.",
+      "description": "Auto follows the month.\n🌸 Spring: Mar–May\n☀️ Summer: Jun–Aug\n🍁 Autumn: Sep–Nov\n❄️ Winter: Dec–Feb",
       "default": "auto",
       "choices": [
         { "value": "auto", "label": "Auto" },
-        { "value": "spring", "label": "Spring" },
-        { "value": "summer", "label": "Summer" },
-        { "value": "autumn", "label": "Autumn" },
-        { "value": "winter", "label": "Winter" }
+        { "value": "spring", "label": "🌸" },
+        { "value": "summer", "label": "☀️" },
+        { "value": "autumn", "label": "🍁" },
+        { "value": "winter", "label": "❄️" }
       ]
     },
     "season_colors": {
