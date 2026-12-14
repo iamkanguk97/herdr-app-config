@@ -1,0 +1,28 @@
+{
+  "background": "#f2f7fd",
+  "foreground": "#222f3c",
+  "selection": "#c3dff3",
+  "cursor": "#2765a5",
+  "ansi": [
+    "#262f38",
+    "#af3b43",
+    "#067d51",
+    "#816501",
+    "#0d6abb",
+    "#834ba8",
+    "#097689",
+    "#d0d8e1",
+    "#69737d",
+    "#ca545a",
+    "#099864",
+    "#9c7c03",
+    "#2f82d6",
+    "#9c63c2",
+    "#0090a8",
+    "#eaeff5"
+  ],
+  "colors": {
+    "accent": "#2765a5",
+    "accent_foreground": "#ffffff"
+  }
+}
