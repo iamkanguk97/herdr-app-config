@@ -56,3 +56,8 @@ test("the amounts match the layout's Seasonal effect choices besides off", () =>
   assert.deepEqual(values, ["off", ...Object.keys(AMOUNT)]);
   assert.ok(AMOUNT.light < AMOUNT.normal && AMOUNT.normal < AMOUNT.heavy);
 });
+
+test("the Seasonal effect starts off", () => {
+  const layout = JSON.parse(readFileSync(new URL("../layouts/seasons-lab.json", import.meta.url), "utf8"));
+  assert.equal(layout.options.effects.default, "off");
+});
