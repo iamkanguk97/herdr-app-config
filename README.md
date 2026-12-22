@@ -41,7 +41,7 @@ curl -fsSL https://raw.githubusercontent.com/iamkanguk97/herdr-app-config/main/i
 - 이 스크립트가 설치하지 않은 파일은 덮어쓰지 않습니다. 같은 이름의 다른 파일이 이미 있으면 아무것도 바꾸지 않고 멈춥니다.
 - 설치한 파일의 목록을 Herdr 홈의 `.herdr-app-config.files`에 적어 둡니다. 다시 실행하면 그 목록의 파일만 새 버전으로 바꿉니다.
 - 복사하기 전에 mod가 설치된 Herdr에서 `herdr-app check`를 통과하는지 확인합니다.
-- 옵션을 하나씩 묻습니다. Enter를 누르면 그 옵션은 그대로 둡니다. 고른 값만 `settings.json`의 `layouts.<레이아웃>.<옵션>`에 쓰고, 쓰기 전의 파일을 `settings.json.bak`으로 남깁니다.
+- 옵션을 하나씩 묻습니다. ↑↓로 고르고 Enter로 정합니다. 처음에 가리키는 항목이 지금 값이고, 옮기지 않고 Enter를 누르면 그 옵션은 그대로 둡니다. 바꾼 값만 `settings.json`의 `layouts.<레이아웃>.<옵션>`에 쓰고, 쓰기 전의 파일을 `settings.json.bak`으로 남깁니다.
 - 끝나면 설치한 레이아웃으로 바꿉니다. 쓰던 레이아웃은 그대로 있고 Settings > Look에서 다시 고를 수 있습니다.
 - `keys.json`은 건드리지 않습니다.
 
@@ -105,7 +105,7 @@ curl -fsSL https://raw.githubusercontent.com/iamkanguk97/herdr-app-config/main/u
 ## 개발
 
 ```sh
-npm test                       # Node 22 이상
+npm test                       # Node 22 이상. 설치 화면 테스트는 python3가 없으면 건너뜁니다
 herdr-app check mods/seasons
 ./install.sh --yes             # 고친 파일을 Herdr 홈에 반영
 ```

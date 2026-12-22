@@ -12,8 +12,14 @@ NL=$'\n'
 home=""
 tmp=""
 json_tool=""
-opt_keys=() opt_kinds=() opt_labels=() opt_defaults=() opt_values=() opt_descs=()
+opt_keys=() opt_kinds=() opt_labels=() opt_defaults=() opt_values=() opt_descs=() opt_saved=()
 chosen=()
+at=0
+listing=0
+tty_state=""
+HI=$'\033[1;36m'
+PLAIN=$'\033[0m'
+if [ -n "${NO_COLOR:-}" ]; then HI="" PLAIN=""; fi
 
 usage() {
   cat <<'EOF'
@@ -149,6 +155,45 @@ reduce ($ARGS.positional as $p | range(0; $p | length; 3) | $p[.:. + 3]) as [$ke
   esac
 }
 
+# One line per option saved for layout $2 in the settings file $1: key and value.
+read_saved() {
+  case "$json_tool" in
+    python3)
+      python3 -c '
+import json, sys
+try:
+    saved = json.load(open(sys.argv[1], encoding="utf-8"))["layouts"][sys.argv[2]].items()
+except Exception:
+    saved = []
+for key, value in saved:
+    if isinstance(value, bool):
+        value = "on" if value else "off"
+    if isinstance(value, str):
+        sys.stdout.buffer.write((key + "\x1f" + value).encode("utf-8") + b"\n")
+' "$1" "$2"
+      ;;
+    node)
+      node -e '
+let saved = {};
+try {
+  saved = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).layouts[process.argv[2]];
+} catch (error) {}
+for (const [key, value] of Object.entries(Object(saved))) {
+  const text = typeof value === "boolean" ? (value ? "on" : "off") : value;
+  if (typeof text === "string") console.log(key + "\x1f" + text);
+}
+' "$1" "$2"
+      ;;
+    jq)
+      jq -r --arg layout "$2" '
+(.layouts[$layout]? // {}) | objects | to_entries[] | .key as $key | .value
+| if type == "boolean" then (if . then "on" else "off" end) else . end
+| strings | $key + "\u001f" + .
+' "$1" 2>/dev/null || true
+      ;;
+  esac
+}
+
 option_index() {
   local i
   for ((i = 0; i < ${#opt_keys[@]}; i++)); do
@@ -166,22 +211,94 @@ option_flags() {
   printf '%s' "$out"
 }
 
-# Asks option $1 on the terminal open as fd 3. An empty answer leaves the option as it is.
+# Asks option $1 as question $2 on the terminal open as fd 3, for a typed answer.
+# An empty answer leaves the option as it is.
 ask() {
   local i=$1 allowed answer
   IFS=$RS read -r -a allowed <<<"${opt_values[i]}"
-  printf '\n%s\n' "${opt_labels[i]}" >&3
-  if [ -n "${opt_descs[i]}" ]; then printf '  %s\n' "${opt_descs[i]//\\n/$NL  }" >&3; fi
+  printf '\n%s. %s\n\n' "$2" "${opt_labels[i]}" >&3
+  if [ -n "${opt_descs[i]}" ]; then printf '%s\n\n' "${opt_descs[i]//\\n/$NL}" >&3; fi
   while :; do
-    printf '  %s (default %s): ' "$(join " / " "${allowed[@]}")" "${opt_defaults[i]}" >&3
+    printf '%s (default %s): ' "$(join " / " "${allowed[@]}")" "${opt_defaults[i]}" >&3
     IFS= read -r answer <&3 || return 0
     if [ -z "$answer" ]; then return 0; fi
     if contains "$answer" "${allowed[@]}"; then
       chosen+=("${opt_keys[i]}" "${opt_kinds[i]}" "$answer")
       return 0
     fi
-    printf '  "%s" is not one of them.\n' "$answer" >&3
+    printf '"%s" is not one of them.\n' "$answer" >&3
   done
+}
+
+# Draws "$@" as a list on fd 3 with the pointer on item $at, after going $1 lines back up.
+draw() {
+  local up=$1 j=0 item
+  shift
+  if [ "$up" -gt 0 ]; then printf '\033[%dA' "$up" >&3; fi
+  for item in "$@"; do
+    if [ "$j" -eq "$at" ]; then
+      printf '\r\033[K%s❯ %s%s\n' "$HI" "$item" "$PLAIN" >&3
+    else
+      printf '\r\033[K  %s\n' "$item" >&3
+    fi
+    j=$((j + 1))
+  done
+}
+
+# Moves the pointer over "$@" with the arrow keys, starting on item $at, until Enter.
+point() {
+  local key rest
+  draw 0 "$@"
+  while IFS= read -rsn1 key <&3; do
+    case "$key" in
+      "") break ;;
+      # A Ctrl-C pressed between two reads, where it is a key and not a signal (see stty -isig).
+      $'\003') exit 130 ;;
+      $'\033')
+        rest=""
+        # An arrow key sends two more bytes right away; after Esc alone the wait runs out.
+        IFS= read -rsn2 -t 1 rest <&3 || true
+        case "$rest" in
+          "[A" | OA) if [ "$at" -gt 0 ]; then at=$((at - 1)); fi ;;
+          "[B" | OB) if [ "$at" -lt $(($# - 1)) ]; then at=$((at + 1)); fi ;;
+        esac
+        draw $# "$@"
+        ;;
+    esac
+  done
+  return 0
+}
+
+# Asks option $1 as question $2 on the terminal open as fd 3, as a list to move the pointer over.
+# The pointer starts on the saved choice, else on the default; Enter there leaves the option as it is.
+choose() {
+  local i=$1 allowed=() lines=() line j start=0
+  IFS=$RS read -r -a allowed <<<"${opt_values[i]}"
+  if [ -n "${opt_descs[i]}" ]; then
+    while IFS= read -r line; do lines+=("$line"); done <<<"${opt_descs[i]//\\n/$NL}"
+  fi
+  for ((j = 0; j < ${#allowed[@]}; j++)); do
+    if [ "${allowed[j]}" = "${opt_saved[i]:-${opt_defaults[i]}}" ]; then start=$j; fi
+  done
+  at=$start
+  printf '\n%s. %s\n\n' "$2" "${opt_labels[i]}" >&3
+  if [ ${#lines[@]} -eq ${#allowed[@]} ]; then
+    # One line of the description for each choice: the lines are the list.
+    point "${lines[@]}"
+  else
+    if [ ${#lines[@]} -gt 0 ]; then printf '%s\n\n' "${opt_descs[i]//\\n/$NL}" >&3; fi
+    point "${allowed[@]}"
+  fi
+  if [ "$at" -ne "$start" ]; then chosen+=("${opt_keys[i]}" "${opt_kinds[i]}" "${allowed[at]}"); fi
+}
+
+# Gives the terminal back as it was before the lists were shown.
+restore_terminal() {
+  if [ "$listing" -eq 1 ]; then
+    listing=0
+    if [ -n "$tty_state" ]; then stty "$tty_state" </dev/tty 2>/dev/null || true; fi
+    printf '\033[?25h' 2>/dev/null >/dev/tty || true
+  fi
 }
 
 # The setup's files that the list of installed files does not name.
@@ -248,7 +365,7 @@ main() {
   if [ ! -d "$home" ]; then die "no Herdr home at $home (open Herdr once, or set HERDR_APP_HOME)"; fi
 
   tmp=$(mktemp -d)
-  trap 'rm -rf "$tmp"' EXIT
+  trap 'restore_terminal; rm -rf "$tmp"' EXIT
 
   local src
   if [ -n "$SELF" ] && [ -f "$SELF" ]; then
@@ -320,17 +437,40 @@ main() {
     done
   fi
 
+  local settings="$home/settings.json"
   if [ "$yes" -eq 0 ] && [ ${#opt_keys[@]} -gt 0 ] && (exec 3<>/dev/tty) 2>/dev/null; then
     exec 3<>/dev/tty
-    printf 'Options of the %s layout. Enter leaves an option as it is; all of them are in Settings > Look later.\n' "$layout" >&3
+    local number=0
+    # A terminal that cannot move the cursor cannot redraw a list, so it gets typed questions.
+    if [ -n "${TERM:-}" ] && [ "$TERM" != dumb ]; then
+      if [ -f "$settings" ]; then
+        while IFS=$US read -r key value; do
+          j=$(option_index "$key") || continue
+          IFS=$RS read -r -a allowed <<<"${opt_values[j]}"
+          if contains "$value" "${allowed[@]}"; then opt_saved[j]=$value; fi
+        done < <(read_saved "$settings" "$layout")
+      fi
+      listing=1
+      # -echo: a key pressed while a list is being drawn would be printed into it.
+      # -isig: while a list is being drawn Ctrl-C comes as a key, because bash 3.2 would put the signal off
+      # until the Ctrl-C after it. While bash reads a key it turns signals back on, and Ctrl-C ends the script.
+      tty_state=$(stty -g <&3 2>/dev/null) || tty_state=""
+      if [ -n "$tty_state" ]; then stty -echo -isig <&3; fi
+      printf '\033[?25l' >&3
+      printf 'Options of the %s layout: move with ↑ and ↓, then press Enter. All of them are in Settings > Look later.\n' "$layout" >&3
+    else
+      printf 'Options of the %s layout. Enter leaves an option as it is; all of them are in Settings > Look later.\n' "$layout" >&3
+    fi
     for ((i = 0; i < ${#opt_keys[@]}; i++)); do
-      contains "${opt_keys[i]}" ${flag_keys[@]+"${flag_keys[@]}"} || ask "$i"
+      if contains "${opt_keys[i]}" ${flag_keys[@]+"${flag_keys[@]}"}; then continue; fi
+      number=$((number + 1))
+      if [ "$listing" -eq 1 ]; then choose "$i" "$number"; else ask "$i" "$number"; fi
     done
+    restore_terminal
     printf '\n' >&3
     exec 3>&-
   fi
 
-  local settings="$home/settings.json"
   if [ ${#chosen[@]} -gt 0 ]; then
     { if [ -f "$settings" ]; then cat "$settings"; else printf '{}\n'; fi; } |
       write_options "$layout" "${chosen[@]}" >"$tmp/settings.json" ||

@@ -41,7 +41,7 @@ What the script does:
 - Never overwrites a file it did not install. If a different file with the same name is there, it changes nothing and stops.
 - Lists what it installed in `.herdr-app-config.files` in the Herdr home. Run again, it updates only those files.
 - Before copying, checks that the mods pass `herdr-app check` on your Herdr.
-- Asks each option. Enter leaves an option as it is. Only what you choose is written, to `layouts.<layout>.<option>` in `settings.json`; the file as it was is kept as `settings.json.bak`.
+- Asks each option. Move with ↑ and ↓ and press Enter. The pointer starts on the current choice, and Enter without moving leaves that option as it is. Only what you change is written, to `layouts.<layout>.<option>` in `settings.json`; the file as it was is kept as `settings.json.bak`.
 - Switches to the installed layout. Your own layout stays; pick it again in Settings > Look.
 - Leaves `keys.json` alone.
 
@@ -105,7 +105,7 @@ It removes only the files listed in `.herdr-app-config.files`, after switching t
 ## Development
 
 ```sh
-npm test                       # Node 22 or later
+npm test                       # Node 22 or later; the install-screen tests are skipped without python3
 herdr-app check mods/seasons
 ./install.sh --yes             # copy your edits into the Herdr home
 ```

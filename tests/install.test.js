@@ -66,7 +66,7 @@ const which = (name) =>
 
 const COMMANDS = [
   "basename", "cat", "cmp", "cp", "curl", "dirname", "find", "grep", "gzip", "head", "mkdir", "mktemp", "mv", "rm", "rmdir",
-  "sed", "sort", "tar",
+  "sed", "sort", "stty", "tar",
 ].filter(which);
 const JSON_TOOLS = { python3: which("python3"), node: process.execPath, jq: which("jq") };
 const usable = (tool) => Boolean(JSON_TOOLS[tool]) && spawnSync(JSON_TOOLS[tool], ["--version"]).status === 0;
@@ -221,6 +221,210 @@ test("without a terminal it asks nothing and installs", async () => {
   assert.deepEqual(tree(home), [...INSTALLED, "settings.json"].sort());
 });
 
+// A setup of its own for the questions, so what they show does not depend on the real layout's wording.
+const ASKING = join(work, "asking");
+put(ASKING, {
+  "mods/bowl/main.js": "export default {};\n",
+  "themes/plain.json": "{}\n",
+  "layouts/fruits.json": JSON.stringify({
+    id: "root",
+    type: "row",
+    options: {
+      fruit: {
+        kind: "choice",
+        label: "Fruit",
+        description: "Apple: red\nPear: green\nPlum: purple",
+        default: "pear",
+        choices: [{ value: "apple", label: "A" }, { value: "pear", label: "P" }, { value: "plum", label: "L" }],
+      },
+      peeled: { kind: "switch", label: "Peeled", default: false },
+      size: {
+        kind: "choice",
+        label: "Size",
+        description: "How big each piece is.",
+        default: "small",
+        choices: [{ value: "small", label: "S" }, { value: "medium", label: "M" }, { value: "large", label: "L" }],
+      },
+    },
+    children: [],
+  }),
+});
+cpSync(join(REPO, "install.sh"), join(ASKING, "install.sh"));
+
+const NO_TERMINAL = !usable("python3") && "no python3 to make a terminal with";
+const KEY = { up: "\x1b[A", down: "\x1b[B", enter: "\r" };
+
+// What a terminal shows after `out`, for the few control sequences the installer prints.
+function screen(out) {
+  const lines = [""];
+  let row = 0;
+  let col = 0;
+  for (const part of out.split(/(\x1b\[[0-9;?]*[A-Za-z]|\r|\n)/)) {
+    if (part === "\n") {
+      row += 1;
+      if (row === lines.length) lines.push("");
+    } else if (part === "\r") {
+      col = 0;
+    } else if (part.startsWith("\x1b[")) {
+      if (part.endsWith("A")) row = Math.max(0, row - (Number(part.slice(2, -1)) || 1));
+      if (part.endsWith("K")) lines[row] = lines[row].slice(0, col);
+    } else if (part) {
+      lines[row] = lines[row].slice(0, col).padEnd(col) + part + lines[row].slice(col + part.length);
+      col += part.length;
+    }
+  }
+  return lines.map((line) => line.trimEnd()).join("\n");
+}
+
+// Runs argv in a terminal of its own. Each step waits until its text shows, then types its keys.
+function inTerminal(argv, steps, home, options) {
+  const run = spawnSync(JSON_TOOLS.python3, [join(REPO, "tests", "terminal.py"), JSON.stringify(steps), ...argv], {
+    encoding: "utf8",
+    env: env(home, { TERM: "xterm-256color", ...options }),
+    timeout: 30000,
+  });
+  assert.equal(run.status, 0, run.stderr);
+  const result = JSON.parse(run.stdout);
+  return { ...result, screen: screen(result.out) };
+}
+
+const ask = (args, steps, home, options) => inTerminal([BASH, join(ASKING, "install.sh"), ...args], steps, home, options);
+const fruits = (home) => JSON.parse(read(home, "settings.json")).layouts.fruits;
+const ENTER_ALL = [["1. Fruit", KEY.enter], ["2. Peeled", KEY.enter], ["3. Size", KEY.enter]];
+
+test("each question is a numbered list, with the description's lines as the choices when there is one per choice", { skip: NO_TERMINAL }, () => {
+  const result = ask([], ENTER_ALL, newHome());
+  assert.equal(result.code, 0, result.out);
+  assert.deepEqual(result.unseen, []);
+  const shown = result.screen.slice(result.screen.indexOf("1. Fruit"), result.screen.indexOf("Installed"));
+  assert.equal(
+    shown,
+    [
+      "1. Fruit",
+      "",
+      "  Apple: red",
+      "❯ Pear: green",
+      "  Plum: purple",
+      "",
+      "2. Peeled",
+      "",
+      "  on",
+      "❯ off",
+      "",
+      "3. Size",
+      "",
+      "How big each piece is.",
+      "",
+      "❯ small",
+      "  medium",
+      "  large",
+      "",
+      "",
+    ].join("\n"),
+  );
+});
+
+test("the arrow keys move the pointer and Enter saves the choice it is on", { skip: NO_TERMINAL }, () => {
+  const home = newHome();
+  const steps = [["1. Fruit", KEY.down + KEY.enter], ["2. Peeled", KEY.up + KEY.enter], ["3. Size", KEY.down + KEY.down + KEY.enter]];
+  const result = ask([], steps, home);
+  assert.equal(result.code, 0, result.out);
+  assert.deepEqual(result.unseen, []);
+  assert.deepEqual(fruits(home), { fruit: "plum", peeled: true, size: "large" });
+  const shown = result.screen.slice(result.screen.indexOf("1. Fruit"), result.screen.indexOf("2. Peeled"));
+  assert.equal(shown, ["1. Fruit", "", "  Apple: red", "  Pear: green", "❯ Plum: purple", "", ""].join("\n"));
+});
+
+test("the pointer stops at the first and the last choice", { skip: NO_TERMINAL }, () => {
+  const home = newHome();
+  const steps = [
+    ["1. Fruit", KEY.up + KEY.up + KEY.enter],
+    ["2. Peeled", KEY.down + KEY.down + KEY.up + KEY.enter],
+    ["3. Size", KEY.down + KEY.down + KEY.down + KEY.enter],
+  ];
+  const result = ask([], steps, home);
+  assert.equal(result.code, 0, result.out);
+  assert.deepEqual(fruits(home), { fruit: "apple", peeled: true, size: "large" });
+});
+
+test("Enter without moving the pointer leaves that option as it is", { skip: NO_TERMINAL }, () => {
+  const home = newHome();
+  writeFileSync(join(home, "settings.json"), '{"zoom":1}\n');
+  const result = ask([], ENTER_ALL, home);
+  assert.equal(result.code, 0, result.out);
+  assert.deepEqual(result.unseen, []);
+  assert.equal(read(home, "settings.json"), '{"zoom":1}\n');
+  assert.ok(!existsSync(join(home, "settings.json.bak")));
+});
+
+test("an option given as a flag is not asked, and the others are numbered from 1", { skip: NO_TERMINAL }, () => {
+  const home = newHome();
+  const result = ask(["--fruit", "apple"], [["1. Peeled", KEY.enter], ["2. Size", KEY.down + KEY.enter]], home);
+  assert.equal(result.code, 0, result.out);
+  assert.deepEqual(result.unseen, []);
+  assert.ok(!result.screen.includes("Fruit"), result.screen);
+  assert.deepEqual(fruits(home), { fruit: "apple", size: "medium" });
+});
+
+for (const tool of Object.keys(JSON_TOOLS)) {
+  const skip = NO_TERMINAL || (!usable(tool) && `no ${tool}`);
+  test(`the pointer starts on the choice saved in settings.json, else on the default (${tool} only)`, { skip }, () => {
+    const home = newHome();
+    put(home, { "settings.json": JSON.stringify({ layouts: { fruits: { fruit: "plum", peeled: true, size: "huge" } } }) });
+    const steps = [["1. Fruit", KEY.up + KEY.enter], ["2. Peeled", KEY.down + KEY.enter], ["3. Size", KEY.down + KEY.enter]];
+    const result = ask([], steps, home, { path: bin([tool]) });
+    assert.equal(result.code, 0, result.out);
+    assert.deepEqual(result.unseen, []);
+    assert.deepEqual(fruits(home), { fruit: "pear", peeled: false, size: "medium" });
+  });
+}
+
+const COLOR = /\x1b\[[0-9;]*m/;
+
+test("only the line the pointer is on is in color", { skip: NO_TERMINAL }, () => {
+  const result = ask([], ENTER_ALL, newHome());
+  assert.equal(result.code, 0, result.out);
+  const line = (text) => result.out.split("\n").find((row) => row.includes(text));
+  assert.match(line("❯ Pear: green"), /\x1b\[[0-9;]+m❯ Pear: green\x1b\[0?m/);
+  assert.doesNotMatch(line("Apple: red"), COLOR);
+  assert.doesNotMatch(line("Plum: purple"), COLOR);
+});
+
+test("NO_COLOR leaves the pointer and no color", { skip: NO_TERMINAL }, () => {
+  const result = ask([], ENTER_ALL, newHome(), { NO_COLOR: "1" });
+  assert.equal(result.code, 0, result.out);
+  assert.doesNotMatch(result.out, COLOR);
+  assert.ok(result.screen.includes("❯ Pear: green"), result.screen);
+});
+
+test("a terminal that cannot move the cursor is asked to type the choice", { skip: NO_TERMINAL }, () => {
+  const home = newHome();
+  const steps = [["(default pear): ", "plum\n"], ["(default off): ", "\n"], ["(default small): ", "tiny\n"], ["not one of them", "large\n"]];
+  const result = ask([], steps, home, { TERM: "dumb" });
+  assert.equal(result.code, 0, result.out);
+  assert.deepEqual(result.unseen, []);
+  assert.deepEqual(fruits(home), { fruit: "plum", size: "large" });
+  const shown = result.screen.slice(result.screen.indexOf("1. Fruit"), result.screen.indexOf("2. Peeled"));
+  assert.equal(
+    shown,
+    ["1. Fruit", "", "Apple: red", "Pear: green", "Plum: purple", "", "apple / pear / plum (default pear): plum", "", ""].join("\n"),
+  );
+});
+
+test("Ctrl-C at a question installs nothing and gives the terminal back as it was", { skip: NO_TERMINAL }, () => {
+  const home = newHome();
+  // stty reports how the terminal was left; the trap keeps this shell alive when the Ctrl-C is a signal.
+  const outer = [BASH, "-c", 'trap : INT; "$@"; code=$?; stty -a; exit "$code"', "outer", BASH, join(ASKING, "install.sh")];
+  const result = inTerminal(outer, [["1. Fruit", "\x03"]], home);
+  assert.equal(result.code, 130, result.out);
+  assert.deepEqual(tree(home), []);
+  const left = result.out.slice(result.out.indexOf("speed "));
+  assert.match(left, /\secho\s/);
+  assert.match(left, /\sisig\s/);
+  assert.ok(result.out.includes("\x1b[?25l"), "the cursor is hidden while the lists are shown");
+  assert.ok(result.out.lastIndexOf("\x1b[?25h") > result.out.lastIndexOf("\x1b[?25l"), "the cursor is shown again");
+});
+
 test("without python3, node or jq it installs, but stops when given option flags", () => {
   const path = bin([]);
   const home = newHome();
@@ -243,27 +447,44 @@ test("a mod that fails herdr-app check stops the install before anything is copi
   assert.deepEqual(tree(home), []);
 });
 
-test("piped into bash it downloads the setup and installs the same files", { skip: !which("curl") && "no curl" }, () => {
-  cpSync(CLONE, join(work, "herdr-app-config-main"), { recursive: true });
-  const tarball = join(work, "main.tar.gz");
-  const packed = spawnSync(which("tar"), ["-czf", tarball, "-C", work, "herdr-app-config-main"], {
-    env: { ...process.env, COPYFILE_DISABLE: "1" },
-  });
-  assert.equal(packed.status, 0);
+// The setup packed the way GitHub serves a branch.
+function tarball() {
+  const file = join(work, "main.tar.gz");
+  if (!existsSync(file)) {
+    cpSync(CLONE, join(work, "herdr-app-config-main"), { recursive: true });
+    const packed = spawnSync(which("tar"), ["-czf", file, "-C", work, "herdr-app-config-main"], {
+      env: { ...process.env, COPYFILE_DISABLE: "1" },
+    });
+    assert.equal(packed.status, 0);
+  }
+  return file;
+}
 
+test("piped into bash it downloads the setup and installs the same files", { skip: !which("curl") && "no curl" }, () => {
   const home = newHome();
   const cwd = mkdtempSync(join(work, "cwd-"));
   const result = spawnSync(BASH, ["-s", "--", "--yes"], {
     input: read(CLONE, "install.sh"),
     cwd,
     encoding: "utf8",
-    env: env(home, { HERDR_APP_CONFIG_TARBALL: `file://${tarball}` }),
+    env: env(home, { HERDR_APP_CONFIG_TARBALL: `file://${tarball()}` }),
     timeout: 30000,
   });
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(tree(home), INSTALLED);
   for (const file of FILES) assert.ok(readFileSync(join(home, file)).equals(readFileSync(join(REPO, file))), file);
   assert.deepEqual(tree(cwd), []);
+});
+
+test("piped into bash it takes the keys from the terminal, not from the script", { skip: NO_TERMINAL || (!which("curl") && "no curl") }, () => {
+  const home = newHome();
+  const piped = [BASH, "-c", '"$0" -s <"$1"', BASH, join(CLONE, "install.sh")];
+  const steps = [["1. Season", KEY.down + KEY.enter], ["2. Seasonal colors", KEY.enter], ["3. Seasonal effect", KEY.enter]];
+  const result = inTerminal(piped, steps, home, { HERDR_APP_CONFIG_TARBALL: `file://${tarball()}` });
+  assert.equal(result.code, 0, result.out);
+  assert.deepEqual(result.unseen, []);
+  assert.deepEqual(JSON.parse(read(home, "settings.json")), { layouts: { [LAYOUT]: { season: "spring" } } });
+  assert.deepEqual(tree(home), [...INSTALLED, "settings.json"].sort());
 });
 
 test("uninstall removes what was installed and nothing else", () => {
