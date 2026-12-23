@@ -1,11 +1,12 @@
 // Stands in for Herdr's `gpui-kit` module: an element records what was asked of it.
 export class View {}
 
-function element(kind) {
-  const el = { kind, calls: [], kids: [] };
+export function element(kind, src) {
+  const el = { kind, src, calls: [], kids: [] };
   const proxy = new Proxy(el, {
     get(target, key) {
       if (key in target) return target[key];
+      if (key === "when") return (cond, branch) => (cond ? branch(proxy) : proxy);
       return (...args) => {
         if (key === "child") target.kids.push(args[0]);
         else if (key === "children") target.kids.push(...args[0]);
@@ -18,4 +19,4 @@ function element(kind) {
 }
 
 export const div = () => element("div");
-export const svg = () => element("svg");
+export const svg = (src) => element("svg", src);

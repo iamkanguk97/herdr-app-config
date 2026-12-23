@@ -1,0 +1,658 @@
+import { View, div, svg } from "gpui-kit";
+import { h_flex, v_flex, ScrollHandle, InputState, Input } from "gpui-base";
+import {
+  spaces, machines, panes, theme, settings, shared, setShared, run, exec, checking, props, openOverlay, closeOverlay,
+  window, focused,
+} from "herdr";
+import { GIT_ARGS, REJECTED, withCounts, withBranch, listed } from "./git.js";
+import {
+  answer, afterFailure, afterSuccess, retryAt, dueRetries, tickJobs, enqueue, nextJob, forgetDead,
+} from "./asking.js";
+import {
+  GROUP_COLORS, NEW_GROUP_NAME, groupColorLabel, groupThemeKey, readGroups, nextGroupId, createGroup, addToGroup, removeFromGroup,
+  renameGroup, setGroupColor, ungroup, pruneGroups,
+} from "./groups.js";
+import { SYNC_START, syncMoves, inOrder } from "./order.js";
+import { buildRows } from "./rows.js";
+import { dropAt } from "./drop.js";
+import { FOLD_KEYS, readFolded, toggleFold, activeId, followActive, existingFolds } from "./fold.js";
+import { spaceColors } from "./colors.js";
+import { menuItems, LIST_MENU } from "./menu.js";
+import {
+  MENU_ITEM, MENU_SEPARATOR, MENU_PADDING, isRail, pastSlop, halfOf, within, gitFolder, factsKey, detailParts,
+  colorValue, statusKey, groupStatusKey, markInk, inkOn, blend, activeRowIndex, lineEdge, menuSize, actionFor, dueIn, restoreTarget,
+  isDraggedRow, ungroupLabel,
+} from "./view.js";
+
+const MOD = "space-groups";
+const GROUPS_KEY = "space-groups.groups";
+const COLORS_KEY = "space.colors";
+const icon = (name) => `mods/${MOD}/icons/${name}.svg`;
+const MAX_GIT = 3;
+const GIT_TIMEOUT = 15000;
+const REFRESH = 30000;
+const HEADER_H = 30;
+const ROW_H = 30;
+const GROUP_H = 28;
+// Above and below a group row, so filled rows next to each other stay apart.
+const GROUP_GAP = 2;
+const MACHINE_H = 26;
+const RAIL_BAR_H = 12;
+const WATCH = 250;
+const EDITOR = { width: 236, height: 128 };
+
+export default class SpaceGroups extends View {
+  init(_props, cx) {
+    const given = props() ?? {};
+    this.popup = typeof given.menu === "string" ? given : null;
+    if (this.popup) {
+      this.initPopup(cx);
+      return;
+    }
+    this.facts = {};
+    this.asked = {};
+    this.failed = {};
+    this.queue = [];
+    this.busy = new Set();
+    this.retryAt = null;
+    this.retryTask = null;
+    this.sync = SYNC_START;
+    this.dueAt = null;
+    this.dueTask = null;
+    this.soon = null;
+    this.refresher = null;
+    this.folded = {
+      groups: readFolded(localStorage.getItem(FOLD_KEYS.groups)),
+      machines: readFolded(localStorage.getItem(FOLD_KEYS.machines)),
+    };
+    this.previous = undefined;
+    this.scrolledTo = undefined;
+    this.width = null;
+    this.drag = null;
+    this.suppressKey = null;
+    this.watch = null;
+    this.scroll = ScrollHandle.new();
+    this.keys = cx.focus_handle();
+  }
+
+  render(cx) {
+    if (this.popup) return this.renderPopup(cx);
+    const t = theme();
+    const m = this.model();
+    if (!checking()) this.reconcileSoon(cx);
+    const rail = isRail(this.width, settings().zoom);
+    return v_flex().id("space-groups").size_full().overflow_hidden().bg(t.chrome)
+      .on_size_change((size, cx) => {
+        if (size.width === this.width) return;
+        this.width = size.width;
+        cx.notify();
+      })
+      // Focusable only while dragging, so a click on the list never keeps the keyboard from the terminal.
+      // Escape cancels; any other key also ends the drag, so typing goes back where it belongs.
+      .when(this.drag?.moving === true, (el) => el.track_focus(this.keys).on_key_down((_e, cx) => {
+        if (!this.drag) return;
+        cx.stop_propagation();
+        this.endDrag(cx);
+      }))
+      // A press on a row reaches the row first; every row stops it, so only the rest of the block opens this.
+      .on_mouse_down("right", () => this.openListMenu())
+      .child(this.header(t, rail))
+      .child(this.list(t, m, rail));
+  }
+
+  model() {
+    const all = spaces();
+    const shown = inOrder(all, this.sync.pending);
+    const groups = readGroups(shared(GROUPS_KEY));
+    const ms = machines();
+    const { colors } = spaceColors(shared(COLORS_KEY), all, ms);
+    const rows = buildRows({ spaces: shown, groups, facts: this.facts, colors, folded: this.folded, machines: ms });
+    return { shown, groups, machines: ms, rows, byId: new Map(all.map((s) => [s.id, s])) };
+  }
+
+  // Shared writes, commands and timers run here, after render, never inside it.
+  reconcileSoon(cx) {
+    if (this.soon) return;
+    this.soon = cx.timer.after(0, (cx) => {
+      this.soon = null;
+      this.reconcile(cx);
+    });
+  }
+
+  reconcile(cx) {
+    const all = spaces();
+    const ms = machines();
+    let redraw = false;
+    this.askGit(cx, all, ms);
+
+    const colors = spaceColors(shared(COLORS_KEY), all, ms);
+    if (colors.changed) setShared(COLORS_KEY, colors.colors);
+    const stored = readGroups(shared(GROUPS_KEY));
+    const groups = pruneGroups(stored, all, ms);
+    if (groups !== stored) setShared(GROUPS_KEY, groups);
+
+    const sync = syncMoves({ spaces: all, machines: ms, facts: this.facts, groups, now: Date.now(), state: this.sync });
+    for (const move of sync.moves) run("space.move", move);
+    if (sync.state.pending !== this.sync.pending) redraw = true;
+    this.sync = sync.state;
+    this.armDue(cx, sync.due);
+
+    const shown = inOrder(all, this.sync.pending);
+    const followed = followActive({ folded: this.folded, previous: this.previous, spaces: shown, groups, facts: this.facts });
+    this.previous = activeId(shown);
+    if (this.setFolded(this.keptFolds(followed, { groups, spaces: all, machines: ms }))) redraw = true;
+    if (this.previous !== this.scrolledTo) {
+      const rows = buildRows({ spaces: shown, groups, facts: this.facts, colors: colors.colors, folded: this.folded, machines: ms });
+      const index = activeRowIndex(rows, shown.find((s) => s.active) ?? null);
+      if (index >= 0) {
+        this.scroll.scroll_to_item(index);
+        redraw = true;
+      }
+      this.scrolledTo = this.previous;
+    }
+
+    this.keepFresh(cx);
+    if (redraw) cx.notify();
+  }
+
+  armDue(cx, due) {
+    if (due === this.dueAt) return;
+    this.dueTask?.cancel();
+    this.dueTask = null;
+    this.dueAt = due;
+    if (due === null) return;
+    this.dueTask = cx.timer.after(dueIn(due, Date.now()), (cx) => {
+      this.dueTask = null;
+      this.dueAt = null;
+      this.reconcile(cx);
+    });
+  }
+
+  keptFolds(folded, { groups, spaces, machines }) {
+    const kept = existingFolds({ folded: folded.groups, groups, spaces, machines, facts: this.facts });
+    return kept === folded.groups ? folded : { ...folded, groups: kept };
+  }
+
+  setFolded(next) {
+    if (next.groups === this.folded.groups && next.machines === this.folded.machines) return false;
+    if (next.groups !== this.folded.groups) localStorage.setItem(FOLD_KEYS.groups, JSON.stringify(next.groups));
+    if (next.machines !== this.folded.machines) localStorage.setItem(FOLD_KEYS.machines, JSON.stringify(next.machines));
+    this.folded = next;
+    return true;
+  }
+
+  toggle(kind, key, cx) {
+    const now = { groups: readGroups(shared(GROUPS_KEY)), spaces: spaces(), machines: machines() };
+    this.setFolded(this.keptFolds({ ...this.folded, [kind]: toggleFold(this.folded[kind], key) }, now));
+    cx.notify();
+  }
+
+  askGit(cx, all, ms) {
+    const here = panes();
+    for (const s of all) {
+      const key = factsKey(s, here);
+      if (this.asked[s.id] === key) continue;
+      this.asked[s.id] = key;
+      this.ask({ id: s.id, all: true });
+    }
+    if (listed(all, ms)) {
+      Object.assign(this, forgetDead({ asked: this.asked, facts: this.facts, failed: this.failed }, new Set(all.map((s) => s.id))));
+    }
+    for (const id of dueRetries(this.failed, Date.now(), false, this.asking())) this.ask({ id, all: true });
+    this.armRetry(cx);
+    this.pump(cx);
+  }
+
+  ask(job) {
+    this.queue = enqueue(this.queue, this.busy, job);
+  }
+
+  asking() {
+    return new Set([...this.busy, ...this.queue.map((j) => j.id)]);
+  }
+
+  armRetry(cx) {
+    const at = retryAt(this.failed, this.asking());
+    if (at === this.retryAt) return;
+    this.retryTask?.cancel();
+    this.retryTask = null;
+    this.retryAt = at;
+    if (at === null) return;
+    this.retryTask = cx.timer.after(dueIn(at, Date.now()), (cx) => {
+      this.retryTask = null;
+      this.retryAt = null;
+      this.reconcile(cx);
+    });
+  }
+
+  pump(cx) {
+    while (this.busy.size < MAX_GIT) {
+      const i = nextJob(this.queue, this.busy);
+      if (i < 0) return;
+      const job = this.queue[i];
+      this.queue = this.queue.filter((_, j) => j !== i);
+      this.busy.add(job.id);
+      cx.spawn(async (cx) => {
+        try {
+          if (await this.learn(job)) cx.notify();
+        } finally {
+          this.busy.delete(job.id);
+          this.pump(cx);
+        }
+      });
+    }
+  }
+
+  // One git process at a time per job, so at most MAX_GIT run at once.
+  async learn({ id, all }) {
+    const s = spaces().find((x) => x.id === id);
+    if (!s) return false;
+    const here = panes();
+    const folder = gitFolder(s, here);
+    const key = factsKey(s, here);
+    if (this.asked[id] !== key) return false;
+    const options = { cwd: folder ?? undefined, on: s.machine, timeout: GIT_TIMEOUT };
+    const git = (args) => exec("git", args, options).catch(() => REJECTED);
+    if (!all) {
+      const known = this.facts[id];
+      if (!known?.repo) return false;
+      const counts = await git(GIT_ARGS.counts);
+      const next = withBranch(withCounts(known, counts), await git(GIT_ARGS.branch));
+      if (this.asked[id] !== key || this.facts[id] !== known || next === known) return false;
+      this.facts = { ...this.facts, [id]: next };
+      return true;
+    }
+    const top = await git(GIT_ARGS.toplevel);
+    const common = top?.code === 0 ? await git(GIT_ARGS.common) : null;
+    const counts = common?.code === 0 ? await git(GIT_ARGS.counts) : null;
+    const branch = common?.code === 0 ? await git(GIT_ARGS.branch) : null;
+    // A newer question about this space is queued; its answer wins.
+    if (this.asked[id] !== key) return false;
+    const got = answer({ top, common, counts, branch, old: this.facts[id] ?? this.failed[id]?.known });
+    if (got.failed) {
+      Object.assign(this, afterFailure({ facts: this.facts, failed: this.failed, id, now: Date.now() }));
+      return true;
+    }
+    const out = afterSuccess({ facts: this.facts, failed: this.failed, id, fact: got.fact });
+    this.facts = out.facts;
+    this.failed = out.failed;
+    return out.changed;
+  }
+
+  // Ahead/behind change without any event Herdr reports (a fetch, a push), so they are asked again
+  // slowly, and only while the window can be seen. Spaces whose git failed are asked again then too.
+  keepFresh(cx) {
+    if (this.refresher || window()?.visible === false) return;
+    this.refresher = cx.timer.every(REFRESH, (cx) => {
+      if (window()?.visible === false) {
+        this.refresher.cancel();
+        this.refresher = null;
+        return;
+      }
+      for (const job of tickJobs({ facts: this.facts, failed: this.failed, now: Date.now(), asking: this.asking() })) this.ask(job);
+      this.pump(cx);
+    });
+  }
+
+  header(t, rail) {
+    const plus = div().id("add").size(22).rounded(5).flex().items_center().justify_center().text_color(t.dim)
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .tooltip("New space or group")
+      .child(svg(icon("plus")).size(14))
+      .on_click(() => this.openListMenu());
+    if (rail) return h_flex().id("header").h(HEADER_H).flex_none().justify_center().items_center().child(plus);
+    return h_flex().id("header").h(HEADER_H).flex_none().pl(16).pr(10).items_center().justify_between()
+      .child(div().text_size(12).text_color(t.dim).child("Spaces"))
+      .child(plus);
+  }
+
+  list(t, m, rail) {
+    const line = this.drag?.moving ? this.dropFor(this.drag, m).out?.line ?? null : null;
+    const count = m.rows.length;
+    return v_flex().id("rows").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).pb(8)
+      .when(this.drag !== null, (el) => el
+        .on_window_mouse_move((e, cx) => this.pointerMove(e, cx))
+        .on_window_mouse_up("left", (e, cx) => this.release(e, cx)))
+      .children(m.rows.map((row, i) => {
+        if (rail) return this.railRow(t, m, row);
+        const el = (row.kind === "space" ? this.spaceRow(t, m, row) : row.kind === "group" ? this.groupRow(t, row) : this.machineRow(t, row))
+          .when(this.drag !== null, (el) => el.on_mouse_move((e, cx) => this.hover(row, e, cx)));
+        const edge = lineEdge(line, i, count);
+        return edge ? el.child(dropLine(t, row, edge, line.indent)) : el;
+      }));
+  }
+
+  spaceRow(t, m, row) {
+    const s = m.byId.get(row.id);
+    const fact = this.facts[row.id];
+    const d = detailParts({
+      name: row.name, named: s?.named ?? false, branch: row.branch, repo: fact?.repo ?? null, ahead: row.ahead, behind: row.behind,
+    });
+    const dot = statusKey(row.status);
+    const inset = (row.group ? 10 : 0) + (row.child ? 22 : 0);
+    return h_flex().id(`row:${row.key}`).relative().h(ROW_H).flex_none().mx(8).pl(8 + inset).pr(8).gap(8).items_center()
+      .rounded(6).text_size(13)
+      .when(row.active, (el) => el.bg(t.selected))
+      .when(!row.active, (el) => el.hover((s) => s.bg(t.hover)))
+      .when(this.drag?.moving === true && isDraggedRow(row, this.drag), (el) => el.opacity(0.4))
+      .when(row.group !== null, (el) => el.child(groupLine(t, row)))
+      .child(row.child
+        ? svg(icon("branch")).size(13).flex_none().text_color(t.dim)
+        : mark(t, row, 18))
+      .child(div().flex_shrink_1().min_w(0).truncate().text_color(t.foreground).child(row.name))
+      .child(div().flex_1().min_w(0))
+      .when(d.text !== "", (el) => el.child(div().flex_shrink_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(d.text)))
+      .when(d.ahead !== null, (el) => el.child(div().flex_none().text_size(12).text_color(t.ansi2).child(d.ahead)))
+      .when(d.behind !== null, (el) => el.child(div().flex_none().text_size(12).text_color(t.ansi1).child(d.behind)))
+      .when(dot !== null, (el) => el.child(div().size(6).flex_none().rounded_full().bg(t[dot])))
+      .on_click(() => this.click(row.key, () => run("space.select", { id: row.id })))
+      .on_mouse_down("left", (e, cx) => this.press(row, e, cx))
+      .on_mouse_down("right", own(() => this.openSpaceMenu(row, m)));
+  }
+
+  groupRow(t, row) {
+    const fill = t[groupThemeKey(row.color)];
+    const ink = inkOn(fill);
+    const quiet = blend(ink, fill, 0.3);
+    const hovered = blend(fill, ink, 0.12);
+    const dot = row.folded ? groupStatusKey(row.status) : null;
+    const closed = row.folded || row.empty;
+    // The border is always there, in the fill's color unless the group holds the active space,
+    // so the row's content does not shift when it shows.
+    return h_flex().id(`row:${row.key}`).relative().h(GROUP_H).flex_none().mx(8).my(GROUP_GAP).pl(4).pr(6).gap(6).items_center()
+      .rounded(6).text_size(12).bg(fill).border(2).border_color(row.current ? t.foreground : fill)
+      .hover((s) => s.bg(hovered).border_color(row.current ? t.foreground : hovered))
+      .when(this.drag?.moving === true && isDraggedRow(row, this.drag), (el) => el.opacity(0.4))
+      .child(svg(icon(closed ? "chevron-right" : "chevron-down")).size(12).flex_none().text_color(quiet))
+      .child(div().flex_shrink_1().min_w(0).truncate().font_semibold().text_color(ink).child(row.name))
+      .child(div().flex_1().min_w(0))
+      .when(closed, (el) => el.child(div().flex_none().text_color(quiet).child(String(row.count))))
+      .when(dot !== null, (el) => el.child(statusDisc(t, dot)))
+      .when(!row.empty, (el) => el
+        .on_click((_e, cx) => this.click(row.key, () => this.toggle("groups", row.group, cx)))
+        .on_mouse_down("left", (e, cx) => this.press(row, e, cx)))
+      .on_mouse_down("right", own(() => this.openEditor(row.group)));
+  }
+
+  machineRow(t, row) {
+    return h_flex().id(`row:${row.key}`).relative().h(MACHINE_H).flex_none().mx(8).px(8).gap(6).items_center()
+      .rounded(6).text_size(11).text_color(t.dim)
+      .hover((s) => s.bg(t.hover))
+      .child(svg(icon(row.folded ? "chevron-right" : "chevron-down")).size(11).flex_none())
+      .child(div().flex_shrink_1().min_w(0).truncate().child(row.name))
+      .child(div().flex_1().min_w(0))
+      .when(row.folded, (el) => el.child(div().flex_none().child(String(row.count))))
+      .on_click((_e, cx) => this.click(row.key, () => this.toggle("machines", row.machine, cx)))
+      .on_mouse_down("right", (_e, cx) => cx.stop_propagation());
+  }
+
+  railRow(t, m, row) {
+    if (row.kind === "machine") {
+      return div().id(`row:${row.key}`).h(RAIL_BAR_H).flex_none().flex().items_center().justify_center()
+        .tooltip(row.name)
+        .child(div().w(20).h(1).bg(row.folded ? t.dim : t.border))
+        .on_click((_e, cx) => this.toggle("machines", row.machine, cx))
+        .on_mouse_down("right", (_e, cx) => cx.stop_propagation());
+    }
+    if (row.kind === "group") {
+      const color = t[groupThemeKey(row.color)];
+      if (row.folded) {
+        return div().id(`row:${row.key}`).h(ROW_H).flex_none().mx(6).rounded(6).flex().items_center().justify_center()
+          .when(row.current, (el) => el.bg(t.selected))
+          .tooltip(row.name)
+          .child(div().size(22).rounded(6).bg(color).flex().items_center().justify_center()
+            .text_size(11).font_semibold().text_color(markInk(color)).child(String(row.count)))
+          .on_click((_e, cx) => this.toggle("groups", row.group, cx))
+          .on_mouse_down("right", own(() => this.openEditor(row.group)));
+      }
+      return div().id(`row:${row.key}`).h(RAIL_BAR_H).flex_none().flex().items_center().justify_center()
+        .tooltip(row.name)
+        .child(div().w(22).h(4).rounded(2).bg(color))
+        .when(!row.empty, (el) => el.on_click((_e, cx) => this.toggle("groups", row.group, cx)))
+        .on_mouse_down("right", own(() => this.openEditor(row.group)));
+    }
+    return div().id(`row:${row.key}`).relative().h(ROW_H).flex_none().mx(6).rounded(6).flex().items_center().justify_center()
+      .when(row.active, (el) => el.bg(t.selected))
+      .when(!row.active, (el) => el.hover((s) => s.bg(t.hover)))
+      .tooltip(row.name)
+      .when(row.group !== null, (el) => el.child(groupLine(t, row)))
+      .child(mark(t, row, 22))
+      .on_click(() => run("space.select", { id: row.id }))
+      .on_mouse_down("right", own(() => this.openSpaceMenu(row, m)));
+  }
+
+  // GPUI may still deliver the click of the row a drag started on; only that one is dropped.
+  click(key, action) {
+    const skip = this.suppressKey === key;
+    this.suppressKey = null;
+    if (!skip) action();
+  }
+
+  press(row, e, cx) {
+    this.suppressKey = null;
+    if (!row.draggable) return;
+    this.drag = {
+      key: row.key, group: row.kind === "group" ? row.group : null, from: e.position, moving: false, over: true, target: null, focus: null,
+    };
+    cx.notify();
+  }
+
+  pointerMove(e, cx) {
+    const d = this.drag;
+    if (!d) return;
+    if (e.pressed_button !== "left") {
+      this.endDrag(cx);
+      return;
+    }
+    d.over = within(e.local_position, e.bounds);
+    if (d.moving || !pastSlop(d.from, e.position)) return;
+    d.moving = true;
+    this.suppressKey = d.key;
+    d.focus = restoreTarget(focused());
+    // The list takes the keyboard while dragging, so Escape reaches it. A release outside the window
+    // may never arrive, so the drag also ends when the window stops being the active one.
+    this.keys.focus();
+    this.watch = cx.timer.every(WATCH, (cx) => {
+      if (window()?.active === false) this.endDrag(cx);
+    });
+    cx.notify();
+  }
+
+  hover(row, e, cx) {
+    const d = this.drag;
+    if (!d?.moving || !e.local_position || !e.bounds) return;
+    const target = { key: row.key, half: halfOf(e.local_position.y, e.bounds.height) };
+    if (d.target?.key === target.key && d.target.half === target.half) return;
+    d.target = target;
+    cx.notify();
+  }
+
+  dropFor(d, m = this.model()) {
+    const row = d.target ? m.rows.findIndex((r) => r.key === d.target.key) : -1;
+    const dragged = m.rows.find((r) => r.key === d.key);
+    if (!dragged || row < 0) return { out: null, groups: m.groups };
+    const out = dropAt({
+      spaces: m.shown, groups: m.groups, facts: this.facts, machines: m.machines, rows: m.rows, dragged, target: { row, half: d.target.half },
+    });
+    return { out, groups: m.groups };
+  }
+
+  release(e, cx) {
+    const d = this.drag;
+    if (!d) return;
+    const over = e.local_position && e.bounds ? within(e.local_position, e.bounds) : d.over;
+    this.endDrag(cx);
+    if (!d.moving || !over) return;
+    const { out, groups } = this.dropFor(d);
+    if (!out) return;
+    if (out.groups !== groups) setShared(GROUPS_KEY, out.groups);
+    this.sync = { ...this.sync, pending: out.order, sent: null };
+    this.reconcile(cx);
+  }
+
+  endDrag(cx) {
+    const d = this.drag;
+    this.drag = null;
+    this.watch?.cancel();
+    this.watch = null;
+    if (d?.moving && d.focus && this.keys.is_focused()) run("pane.focus", d.focus);
+    cx.notify();
+  }
+
+  openSpaceMenu(row, m) {
+    const items = menuItems(row, { spaces: m.shown, groups: m.groups, facts: this.facts, machines: m.machines });
+    if (items.length === 0) return;
+    openOverlay({ mod: MOD, kind: "popup", ...menuSize(items), props: { menu: "space", id: row.id, items } });
+  }
+
+  openListMenu() {
+    openOverlay({ mod: MOD, kind: "popup", ...menuSize(LIST_MENU), props: { menu: "list", items: LIST_MENU } });
+  }
+
+  openEditor(group) {
+    openOverlay({ mod: MOD, kind: "popup", ...EDITOR, props: { menu: "group", group } });
+  }
+
+  initPopup(cx) {
+    if (this.popup.menu !== "group") return;
+    const group = readGroups(shared(GROUPS_KEY)).find((x) => x.id === this.popup.group);
+    const name = group?.name ?? NEW_GROUP_NAME;
+    this.input = InputState.new({ value: name, placeholder: "Name" });
+    this.input.on("submit", () => {
+      this.saveName();
+      closeOverlay(this.popup.overlay);
+    });
+    if (checking()) return;
+    cx.timer.after(0, () => {
+      this.input.focus();
+      this.input.set_selected_range({ start: 0, end: name.length });
+    });
+  }
+
+  saveName() {
+    const groups = readGroups(shared(GROUPS_KEY));
+    const next = renameGroup(groups, this.popup.group, this.input.value());
+    if (next !== groups) setShared(GROUPS_KEY, next);
+  }
+
+  changeGroups(change) {
+    const groups = readGroups(shared(GROUPS_KEY));
+    const next = change(groups);
+    if (next !== groups) setShared(GROUPS_KEY, next);
+    return next;
+  }
+
+  async close() {
+    if (this.popup?.menu !== "group" || !this.input) return;
+    this.saveName();
+    this.input.release();
+    this.input = null;
+  }
+
+  // A popup whose space or group is gone closes itself, after render.
+  renderPopup(cx) {
+    const t = theme();
+    if (this.popup.menu === "list") return this.renderMenu(t);
+    if (this.popup.menu === "space") {
+      if (this.spaceAlive()) return this.renderMenu(t);
+      this.closeSoon(cx);
+      return div().id("menu");
+    }
+    const group = readGroups(shared(GROUPS_KEY)).find((x) => x.id === this.popup.group);
+    if (!group || !this.input) {
+      if (!group) this.closeSoon(cx);
+      return div().id("editor");
+    }
+    return this.renderEditor(t, group);
+  }
+
+  spaceAlive() {
+    return spaces().some((s) => s.id === this.popup.id);
+  }
+
+  closeSoon(cx) {
+    if (checking() || this.closing) return;
+    this.closing = cx.timer.after(0, () => closeOverlay(this.popup.overlay));
+  }
+
+  renderMenu(t) {
+    const items = Array.isArray(this.popup.items) ? this.popup.items : [];
+    return v_flex().id("menu").size_full().p(MENU_PADDING).text_size(13).text_color(t.foreground)
+      .children(items.map((item, i) => item.separator
+        ? div().id(`sep:${i}`).h(MENU_SEPARATOR).flex_none().flex().items_center().px(4)
+          .child(div().h(1).w_full().bg(t.border))
+        : h_flex().id(`item:${i}`).h(MENU_ITEM).flex_none().px(8).rounded(4).items_center()
+          .hover((s) => s.bg(t.hover))
+          .child(div().min_w(0).truncate().child(item.label))
+          .on_click(() => this.choose(item))));
+  }
+
+  choose(item) {
+    const { menu, id, overlay } = this.popup;
+    const effect = actionFor(item, id);
+    closeOverlay(overlay);
+    if (!effect || (menu === "space" && !this.spaceAlive())) return;
+    if (effect.run) run(...effect.run);
+    else if (effect.dialog) openOverlay(effect.dialog);
+    else if (effect.groups === "add") this.changeGroups((groups) => addToGroup(groups, id, effect.group));
+    else if (effect.groups === "remove") this.changeGroups((groups) => removeFromGroup(groups, id));
+    else if (effect.groups === "create") this.newGroup();
+  }
+
+  newGroup() {
+    let made = null;
+    this.changeGroups((groups) => {
+      made = nextGroupId(groups, Date.now());
+      return createGroup(groups, made);
+    });
+    this.openEditor(made);
+  }
+
+  renderEditor(t, group) {
+    return v_flex().id("editor").size_full().p(8).gap(8).text_size(13).text_color(t.foreground)
+      .child(Input.new(this.input).h(28).px(8).rounded(5).border(1).border_color(t.input).bg(t.background))
+      .child(h_flex().id("colors").h(22).px(2).gap(8).items_center()
+        .children(GROUP_COLORS.map((color) => div().id(`color:${color}`).size(20).rounded_full().bg(t[groupThemeKey(color)])
+          .flex().items_center().justify_center().text_color(t.background)
+          .tooltip(groupColorLabel(color))
+          .when(color === group.color, (el) => el.child(svg(icon("check")).size(12)))
+          .on_click(() => this.changeGroups((groups) => setGroupColor(groups, group.id, color))))))
+      .child(div().h(1).flex_none().bg(t.border))
+      .child(h_flex().id("ungroup").h(MENU_ITEM).flex_none().px(8).rounded(4).items_center()
+        .hover((s) => s.bg(t.hover))
+        .child(ungroupLabel(group))
+        .on_click(() => {
+          this.changeGroups((groups) => ungroup(groups, group.id));
+          closeOverlay(this.popup.overlay);
+        }));
+  }
+}
+
+// The row keeps the press, so the block's own right-click (the list menu) does not open as well.
+function own(open) {
+  return (_e, cx) => {
+    cx.stop_propagation();
+    open();
+  };
+}
+
+function mark(t, row, size) {
+  const color = colorValue(row.color, t) ?? t.dim;
+  return div().size(size).flex_none().rounded(size > 18 ? 6 : 4).bg(color).flex().items_center().justify_center()
+    .text_size(size > 18 ? 12 : 11).font_semibold().text_color(markInk(color)).child(row.mark);
+}
+
+// A status color can be close to the group's own, so the dot gets the sidebar's color behind it.
+function statusDisc(t, status) {
+  return div().size(12).flex_none().rounded_full().bg(t.chrome).flex().items_center().justify_center()
+    .child(div().size(6).rounded_full().bg(t[status]));
+}
+
+function groupLine(t, row) {
+  return div().id(`line:${row.key}`).absolute().left(2).top(0).bottom(0).w(2).bg(t[groupThemeKey(row.groupColor)]);
+}
+
+function dropLine(t, row, edge, indent) {
+  const el = div().id(`drop:${row.key}`).absolute().left(indent ? 18 : 0).right(0).h(2).rounded(1).bg(t.accent);
+  return edge === "top" ? el.top(-1) : el.bottom(-1);
+}

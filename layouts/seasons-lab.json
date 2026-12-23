@@ -46,7 +46,7 @@
       "max": 480,
       "divider": { "width": 1, "color": "border" },
       "children": [
-        { "id": "spaces", "type": "block", "content": { "mod": "spaces" } },
+        { "id": "spaces", "type": "block", "content": { "mod": "space-groups" } },
         { "id": "agents", "type": "block", "content": { "mod": "agents" } }
       ]
     },

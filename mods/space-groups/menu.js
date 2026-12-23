@@ -1,0 +1,37 @@
+// No herdr import: tests run this file under plain Node.
+
+import { parentsOf } from "./git.js";
+import { arrange, emptyGroups, locate } from "./order.js";
+
+const SEP = { separator: true };
+
+export const LIST_MENU = [{ action: "new-space", label: "New space" }, { action: "new-group", label: "New group" }];
+
+function otherGroups(block, row, groups) {
+  const ids = [...new Set(block.entries.map((e) => e.group))].filter((id) => id !== null && id !== row.group);
+  return ids.map((id) => groups.find((x) => x.id === id));
+}
+
+const joined = (sections) => sections.filter((s) => s.length > 0).flatMap((s, i) => (i === 0 ? s : [SEP, ...s]));
+
+// Worktree items need a repository; a space whose facts are not known yet gets none.
+export function menuItems(row, { spaces, groups, facts, machines }) {
+  if (row?.kind !== "space") return [];
+  const parents = parentsOf(spaces, facts);
+  const where = locate(arrange(spaces, groups, parents), row.id);
+  if (!where) return [];
+  const rename = [{ action: "rename", label: "Rename" }];
+  const worktree = [{ action: "new-worktree", label: "New worktree" }, { action: "open-worktree", label: "Open worktree" }];
+  const close = [{ action: "close", label: "Close" }];
+  if (row.child) return joined([rename, [...worktree, { action: "remove-worktree", label: "Remove worktree" }], close]);
+  const targets = [...otherGroups(where.block, row, groups), ...emptyGroups(spaces, groups, parents, machines)];
+  return joined([
+    rename,
+    [
+      ...targets.map((x) => ({ action: "add-to-group", label: `Add to "${x.name}"`, group: x.id })),
+      ...(row.group === null ? [] : [{ action: "remove-from-group", label: "Remove from group" }]),
+    ],
+    facts[row.id]?.repo ? worktree : [],
+    close,
+  ]);
+}
