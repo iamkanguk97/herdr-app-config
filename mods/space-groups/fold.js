@@ -38,8 +38,10 @@ export function followActive({ folded, previous, spaces, groups, facts }) {
   const where = locate(arrange(spaces, groups, parentsOf(spaces, facts)), id);
   if (!where) return folded;
   const { block, entry: { group } } = where;
+  // After a close Herdr picks the next space, not the person, so the group it is in stays as they left it.
+  const closed = previous !== null && !spaces.some((s) => s.id === previous);
   const out = {
-    groups: group !== null && folded.groups.includes(group) ? folded.groups.filter((x) => x !== group) : folded.groups,
+    groups: !closed && group !== null && folded.groups.includes(group) ? folded.groups.filter((x) => x !== group) : folded.groups,
     machines: folded.machines.includes(block.machine) ? folded.machines.filter((x) => x !== block.machine) : folded.machines,
   };
   return out.groups === folded.groups && out.machines === folded.machines ? folded : out;

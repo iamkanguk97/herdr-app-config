@@ -252,6 +252,21 @@ test("when the active space moves into a folded group, the group unfolds and the
   assert.deepEqual(host.scrolled, [2]);
 });
 
+test("when the active space is closed and Herdr moves into a folded group, the group stays folded and its row is marked and scrolled to", async () => {
+  scene(list("a", "b", space("c", { active: true })), [{ id: "G", name: "G", color: "red", spaces: ["a", "b"] }]);
+  localStorage.setItem("groups.folded", JSON.stringify(["G"]));
+  const view = mount();
+  await view.advance(50);
+  host.scrolled.length = 0;
+  host.spaces = list("a", space("b", { active: true }));
+  view.render();
+  await view.advance(50);
+  assert.deepEqual(rowIds(view), ["row:group:G"]);
+  assert.equal(localStorage.getItem("groups.folded"), JSON.stringify(["G"]));
+  assert.equal(arg(view.find("row:group:G"), "border_color"), "<foreground>");
+  assert.deepEqual(host.scrolled, [0]);
+});
+
 test("right-click on a space opens this mod's own menu as a popup with the row's items", async () => {
   scene(list("a", "b"), [{ id: "G", name: "Blog", color: "red", spaces: ["b"] }]);
   repo("/work/a");

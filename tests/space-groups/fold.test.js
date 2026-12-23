@@ -46,6 +46,19 @@ test("a worktree child of a member counts as inside the group", () => {
   assert.deepEqual(follow("x", "fa", folded).groups, []);
 });
 
+test("when the active space was closed, the group Herdr moves into stays folded", () => {
+  const folded = { groups: ["G"], machines: [] };
+  assert.equal(follow("closed", "b", folded), folded);
+  assert.equal(follow("closed", "fa", folded), folded);
+});
+
+test("a folded machine still unfolds when a close moves the active space into it", () => {
+  const spaces = list(space("a"), space("v", { machine: "vps", active: true }));
+  const folded = { groups: ["V"], machines: ["vps"] };
+  const out = followActive({ folded, previous: "closed", spaces, groups: [g("V", ["v"])], facts: plainFacts(spaces) });
+  assert.deepEqual(out, { groups: ["V"], machines: [] });
+});
+
 test("folding the group that holds the active space stays folded while the active space stays", () => {
   const folded = { groups: ["G"], machines: [] };
   assert.equal(follow("b", "b", folded), folded);
