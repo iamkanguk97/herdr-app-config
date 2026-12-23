@@ -170,7 +170,7 @@ test("empty groups come after the last machine's block, folded or not, in stored
   assert.deepEqual(keys(out), ["machine:", "group:G", "space:a", "machine:vps", "group:E", "group:F"]);
   assert.deepEqual(out[4], {
     kind: "group", key: "group:E", group: "E", name: "Later", color: "green",
-    folded: false, count: 0, status: null, current: false, draggable: false, empty: true,
+    folded: false, count: 0, status: null, current: false, draggable: true, empty: true,
   });
   assert.deepEqual(keys(rows(list("a"), { groups: [g("E", [])] })), ["space:a", "group:E"]);
 });
@@ -197,4 +197,26 @@ test("a group on another machine is drawn in that machine's block, and folds awa
   assert.deepEqual(out.slice(4).map((r) => [r.machine, r.group, r.groupColor]), [["vps", "V", "green"], ["vps", "V", "green"]]);
   const folded = rows(spaces, { groups, folded: { groups: [], machines: ["vps"] } });
   assert.deepEqual(keys(folded), ["machine:", "space:a", "machine:vps"]);
+});
+
+const placed = (group, before, after) => ({ ...group, place: { before, after } });
+
+test("an empty group with a place is drawn at its seat, as a row of that block that can be dragged", () => {
+  const out = rows(list("a", "b", "c"), { groups: [g("G", ["c"]), placed(g("E", [], "green", "Later"), "b", "a"), g("F", [])] });
+  assert.deepEqual(keys(out), ["space:a", "group:E", "space:b", "group:G", "space:c", "group:F"]);
+  assert.deepEqual(out[1], {
+    kind: "group", key: "group:E", group: "E", name: "Later", color: "green",
+    folded: false, count: 0, status: null, current: false, draggable: true, empty: true, machine: null, entry: 1,
+  });
+  assert.deepEqual(out.filter((r) => r.kind !== "group" || !r.empty).map((r) => r.entry), [0, 2, 3, 3], "entries count the seat");
+  assert.equal(out[5].entry, undefined, "one with no place is in no block");
+});
+
+test("a seat is not counted as a space of its machine, and folds away with it", () => {
+  const spaces = list(space("a"), space("v", { machine: "vps" }));
+  const groups = [placed(g("E", []), "v", null)];
+  const out = rows(spaces, { groups });
+  assert.deepEqual(keys(out), ["machine:", "space:a", "machine:vps", "group:E", "space:v"]);
+  assert.deepEqual([out[2].count, out[3].machine], [1, "vps"]);
+  assert.deepEqual(keys(rows(spaces, { groups, folded: { groups: [], machines: ["vps"] } })), ["machine:", "space:a", "machine:vps"]);
 });

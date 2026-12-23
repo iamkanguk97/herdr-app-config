@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   GROUP_COLORS, groupThemeKey, readGroups, pickGroupColor, nextGroupId, createGroup, addToGroup,
-  removeFromGroup, renameGroup, setGroupColor, ungroup, pruneGroups,
+  removeFromGroup, renameGroup, setGroupColor, ungroup, pruneGroups, placeGroups, unplace,
 } from "../../mods/space-groups/groups.js";
 import { space, list, READY, g } from "./fixtures.js";
 
@@ -156,4 +156,32 @@ test("pruneGroups returns the same array when nothing is to drop", () => {
   const spaces = list("s1", space("s2", { machine: "vps" }));
   const groups = [g("a", ["s1"]), g("b", ["s2"])];
   assert.equal(pruneGroups(groups, spaces, [...READY, { name: "vps", layout: "ready" }]), groups);
+});
+
+const placed = (group, before, after) => ({ ...group, place: { before, after } });
+
+test("readGroups keeps a place that names a space, and drops one that names none", () => {
+  assert.deepEqual(readGroups([
+    { ...g("a", []), place: { before: "s1", after: "s0" } },
+    { ...g("b", []), place: { before: "s1" } },
+    { ...g("c", []), place: { before: 3, after: null } },
+    { ...g("d", []), place: "top" },
+  ]), [placed(g("a", []), "s1", "s0"), placed(g("b", []), "s1", null), g("c", []), g("d", [])]);
+});
+
+test("placeGroups stores each seat's place, and puts the placed groups in the order they are drawn in", () => {
+  const groups = [g("G", ["x"]), g("E", []), g("H", ["y"]), g("F", [])];
+  const out = placeGroups(groups, [{ id: "F", before: "x", after: null }, { id: "E", before: "x", after: null }]);
+  assert.deepEqual(out, [g("G", ["x"]), placed(g("F", []), "x", null), g("H", ["y"]), placed(g("E", []), "x", null)]);
+  assert.equal(out[0], groups[0]);
+  assert.equal(placeGroups(out, [{ id: "F", before: "x", after: null }, { id: "E", before: "x", after: null }]), out, "nothing to change");
+  assert.equal(placeGroups(groups, []), groups);
+  assert.equal(placeGroups(groups, [{ id: "gone", before: "x", after: null }]), groups);
+});
+
+test("a place outlives a rename and a new color, and unplace lets it go", () => {
+  const groups = [placed(g("E", []), "x", "w"), g("G", ["x"])];
+  assert.deepEqual(setGroupColor(renameGroup(groups, "E", "Later"), "E", "cyan")[0].place, { before: "x", after: "w" });
+  assert.deepEqual(unplace(groups, ["E", "G"]), [g("E", []), g("G", ["x"])]);
+  assert.equal(unplace(groups, ["G"]), groups);
 });

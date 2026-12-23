@@ -356,7 +356,7 @@ test("the list menu's New group stores an empty group and opens the group editor
   assert.deepEqual(texts(editor.find("ungroup")), ["Delete group"], "the editor found the new group");
 });
 
-test("an empty group is a row at the end with its count 0: a click does nothing, it cannot be dragged", async () => {
+test("an empty group is a row at the end with its count 0: a click does nothing, and it can be picked up to drag", async () => {
   scene(list(space("a", { active: true }), "b"), [{ id: "E", name: "Later", color: "cyan", spaces: [] }]);
   const view = mount();
   await view.advance(50);
@@ -364,7 +364,7 @@ test("an empty group is a row at the end with its count 0: a click does nothing,
   const row = view.find("row:group:E");
   assert.deepEqual(texts(row), ["Later", "0"]);
   assert.ok(!row.calls.some(([k]) => k === "on_click"));
-  assert.ok(!row.calls.some(([k, b]) => k === "on_mouse_down" && b === "left"));
+  assert.ok(row.calls.some(([k, b]) => k === "on_mouse_down" && b === "left"));
   assert.equal(arg(row, "bg"), "<ansi6>");
   assert.equal(arg(row, "border_color"), "<ansi6>", "never marked as holding the active space");
   assert.ok(row.kids.some((kid) => kid.kind === "svg" && kid.src.endsWith("/chevron-right.svg")));
@@ -791,4 +791,45 @@ test("a group row keeps room above and below it, so two filled rows next to each
   assert.deepEqual(rowIds(view), ["row:group:G", "row:group:H"]);
   assert.ok(arg(view.find("row:group:G"), "my") > 0, "room around the first");
   assert.ok(arg(view.find("row:group:H"), "my") > 0, "room around the second");
+});
+
+const UP = { position: { x: 40, y: 10 }, local_position: { x: 40, y: 10 }, bounds: ROWS_BOX };
+
+test("an empty group dragged above a space is drawn there from then on, with its place stored and no space moved", async () => {
+  scene(list("a", "b", "c"), [{ id: "E", name: "E", color: "red", spaces: [] }]);
+  const view = mount();
+  await view.advance(50);
+  assert.deepEqual(rowIds(view), ["row:space:a", "row:space:b", "row:space:c", "row:group:E"]);
+  await dragOnto(view, "group:E", "space:b", "upper", null);
+  assert.ok(view.find("drop:space:b"), "the drop line shows above b");
+  await view.fire("rows", "on_window_mouse_up", "left", UP);
+  await view.advance(2000);
+  assert.deepEqual(host.shared[GROUPS], [{ id: "E", name: "E", color: "red", spaces: [], place: { before: "b", after: "a" } }]);
+  assert.deepEqual(rowIds(view), ["row:space:a", "row:group:E", "row:space:b", "row:space:c"]);
+  assert.deepEqual(moves(), []);
+});
+
+test("a space dropped on an empty group that was put somewhere goes there, and the group stays", async () => {
+  scene(list("a", "b", "c"), [{ id: "E", name: "E", color: "red", spaces: [], place: { before: "b", after: "a" } }]);
+  const view = mount();
+  await view.advance(50);
+  assert.deepEqual(rowIds(view), ["row:space:a", "row:group:E", "row:space:b", "row:space:c"]);
+  await dragOnto(view, "space:c", "group:E", "lower");
+  await view.advance(10);
+  assert.deepEqual(host.shared[GROUPS], [{ id: "E", name: "E", color: "red", spaces: ["c"] }]);
+  assert.deepEqual(moves(), [["space.move", { id: "c", index: 2 }]]);
+  assert.deepEqual(rowIds(view), ["row:space:a", "row:group:E", "row:space:c", "row:space:b"]);
+});
+
+test("a space that joins such a group from its menu, or in another window, is brought to the group's place too", async () => {
+  scene(list("a", "b", "c"), [{ id: "E", name: "E", color: "red", spaces: [], place: { before: "a", after: null } }]);
+  const view = mount();
+  await view.advance(50);
+  assert.deepEqual(rowIds(view), ["row:group:E", "row:space:a", "row:space:b", "row:space:c"]);
+  host.shared[GROUPS] = [{ id: "E", name: "E", color: "red", spaces: ["c"], place: { before: "a", after: null } }];
+  view.render();
+  await view.advance(50);
+  assert.deepEqual(host.shared[GROUPS], [{ id: "E", name: "E", color: "red", spaces: ["c"] }]);
+  assert.deepEqual(moves(), [["space.move", { id: "c", index: 1 }]]);
+  assert.deepEqual(rowIds(view), ["row:group:E", "row:space:c", "row:space:a", "row:space:b"]);
 });

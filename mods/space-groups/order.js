@@ -67,6 +67,64 @@ export function emptyGroups(spaces, groups, parents, machines) {
   return groups.filter((x) => !used.has(x.id) && (sure || x.spaces.every((id) => live.has(id))));
 }
 
+function runAround(entries, j) {
+  const group = entries[j].group;
+  if (group === null) return [j, j + 1];
+  let a = j;
+  while (a > 0 && entries[a - 1].group === group) a--;
+  let b = j + 1;
+  while (entries[b]?.group === group) b++;
+  return [a, b];
+}
+
+// Where a place points: before the unit of the space it sat before, else after the unit of the space
+// it sat after, a unit being the space's whole group or the space with its worktree children.
+export function seatOf(blocks, place) {
+  for (const [id, end] of [[place.before, 0], [place.after, 1]]) {
+    if (id === null) continue;
+    for (let k = 0; k < blocks.length; k++) {
+      const j = blocks[k].entries.findIndex((e) => e.id === id || e.children.includes(id));
+      if (j >= 0) return { k, at: runAround(blocks[k].entries, j)[end] };
+    }
+  }
+  return null;
+}
+
+export const seat = (group) => ({ id: null, children: [], group });
+
+// An empty group that stores a place is seated there: an entry of its own with no space (id null), so
+// rows and drops count it like any other entry. One whose place names no listed space has no seat.
+export function seatEmpty(blocks, empty) {
+  const seats = blocks.map(() => new Map());
+  for (const x of empty) {
+    const to = x.place ? seatOf(blocks, x.place) : null;
+    if (to) seats[to.k].set(to.at, [...(seats[to.k].get(to.at) ?? []), x.id]);
+  }
+  return blocks.map((block, k) => {
+    if (seats[k].size === 0) return block;
+    const entries = [];
+    for (let i = 0; i <= block.entries.length; i++) {
+      for (const group of seats[k].get(i) ?? []) entries.push(seat(group));
+      if (i < block.entries.length) entries.push(block.entries[i]);
+    }
+    return { ...block, entries };
+  });
+}
+
+// The place of every seat as it is drawn now: { id, before, after }, in drawn order.
+export function placesIn(blocks) {
+  const out = [];
+  for (const { entries } of blocks) {
+    entries.forEach((e, j) => {
+      if (e.id !== null) return;
+      const next = entries.slice(j + 1).find((x) => x.id !== null);
+      const prev = entries.slice(0, j).reverse().find((x) => x.id !== null);
+      out.push({ id: e.group, before: next?.id ?? null, after: prev?.id ?? null });
+    });
+  }
+  return out;
+}
+
 export function locate(blocks, id) {
   for (const block of blocks) {
     const entry = block.entries.find((e) => e.id === id || e.children.includes(id));
@@ -76,7 +134,7 @@ export function locate(blocks, id) {
 }
 
 export function drawnOrder(blocks) {
-  return blocks.flatMap((b) => b.entries.flatMap((e) => [e.id, ...e.children]));
+  return blocks.flatMap((b) => b.entries.flatMap((e) => (e.id === null ? [] : [e.id, ...e.children])));
 }
 
 const sameSet = (a, b) => a.length === b.length && new Set(a).size === a.length && a.every((id) => b.includes(id));

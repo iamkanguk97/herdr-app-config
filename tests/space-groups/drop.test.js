@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dropAt } from "../../mods/space-groups/drop.js";
+import { dropAt, claimSeats } from "../../mods/space-groups/drop.js";
 import { buildRows } from "../../mods/space-groups/rows.js";
-import { arrange, drawnOrder, inOrder } from "../../mods/space-groups/order.js";
+import { arrange, drawnOrder, inOrder, emptyGroups, seatEmpty } from "../../mods/space-groups/order.js";
 import { parentsOf } from "../../mods/space-groups/git.js";
 import { space, list, main, linked, plainFacts, g, NONE, seeded, READY } from "./fixtures.js";
 
@@ -115,12 +115,136 @@ test("a space of any machine may be dropped on an empty group", () => {
   assert.deepEqual(s.drop("space:a", "group:E", "lower").groups, [g("E", ["a"])]);
 });
 
-test("a group row dropped on an empty group's row is refused, and an empty group's row cannot be dragged", () => {
+test("a group row dropped on the row of an empty group that has no seat is refused", () => {
   const s = WITH_EMPTY();
   assert.equal(s.drop("group:G", "group:E", "upper"), null);
   assert.equal(s.drop("group:G", "group:E", "lower"), null);
-  assert.equal(s.rows[s.at("group:E")].draggable, false);
-  assert.equal(s.drop("group:E", "space:a", "upper"), null);
+  assert.equal(s.drop("group:F", "group:E", "upper"), null);
+});
+
+const placed = (group, before, after) => ({ ...group, place: { before, after } });
+const E = () => g("E", [], "green");
+const F = () => g("F", [], "cyan");
+
+test("an empty group's row can be dragged: it stores the spaces it is dropped between, and no space moves", () => {
+  const s = WITH_EMPTY();
+  const out = s.drop("group:E", "space:x", "upper");
+  assert.deepEqual(out.order, ["a", "b", "c", "x"]);
+  assert.deepEqual(out.groups, [g("G", ["b", "c"]), placed(E(), "x", "c"), F()]);
+  assert.deepEqual(out.line, { row: 4, indent: false });
+  assert.deepEqual(s.drop("group:E", "space:a", "upper").groups[1], placed(E(), "a", null));
+  assert.deepEqual(s.drop("group:F", "space:x", "lower").groups[2], placed(F(), null, "x"));
+});
+
+test("an empty group never lands inside a group: it goes to that group's nearer end", () => {
+  const s = WITH_EMPTY();
+  assert.deepEqual(s.drop("group:E", "space:c", "upper").groups[1], placed(E(), "b", "a"));
+  assert.deepEqual(s.drop("group:E", "space:c", "lower").groups[1], placed(E(), "x", "c"));
+  assert.deepEqual(s.drop("group:E", "group:G", "lower").groups[1], placed(E(), "b", "a"));
+});
+
+// rows: 0 a, 1 group:G, 2 b, 3 c, 4 group:E, 5 x, 6 group:F
+const SEATED = () => scene(list("a", "b", "c", "x"), [g("G", ["b", "c"]), placed(E(), "x", "c"), F()]);
+
+test("a seated group moves again, and a drop that leaves it where it is gives nothing", () => {
+  const s = SEATED();
+  assert.deepEqual(s.rows.map((r) => r.key), ["space:a", "group:G", "space:b", "space:c", "group:E", "space:x", "group:F"]);
+  assert.equal(s.drop("group:E", "space:x", "upper"), null);
+  assert.equal(s.drop("group:E", "space:c", "lower"), null);
+  assert.equal(s.drop("group:E", "group:E", "upper"), null);
+  assert.equal(s.drop("group:E", "group:E", "lower"), null);
+  const top = s.drop("group:E", "space:a", "upper");
+  assert.deepEqual(top.order, ["a", "b", "c", "x"]);
+  assert.deepEqual(top.groups[1], placed(E(), "a", null));
+  assert.deepEqual(top.line, { row: 0, indent: false });
+});
+
+test("a space dropped just above or just below a seat lands on that side of it", () => {
+  const s = scene(list("a", "b", "c"), [placed(E(), "b", "a")]);
+  assert.deepEqual(s.rows.map((r) => r.key), ["space:a", "group:E", "space:b", "space:c"]);
+  const above = s.drop("space:c", "space:a", "lower");
+  assert.deepEqual(above.order, ["a", "c", "b"]);
+  assert.deepEqual(above.groups, [placed(E(), "b", "c")]);
+  assert.deepEqual(above.line, { row: 1, indent: false });
+  const below = s.drop("space:c", "space:b", "upper");
+  assert.deepEqual(below.order, ["a", "c", "b"]);
+  assert.deepEqual(below.groups, [placed(E(), "c", "a")]);
+  assert.deepEqual(below.line, { row: 2, indent: false });
+});
+
+test("a space that only changes sides of a seat moves in no order, and the seat's place says so", () => {
+  const s = scene(list("a", "b", "c"), [placed(E(), "b", "a")]);
+  const out = s.drop("space:b", "space:a", "lower");
+  assert.deepEqual(out.order, ["a", "b", "c"]);
+  assert.deepEqual(out.groups, [placed(E(), "c", "b")]);
+});
+
+test("a group dropped on a seated empty group's row lands before or after it", () => {
+  const s = scene(list("a", "b", "c"), [placed(E(), "b", "a"), g("G", ["c"])]);
+  assert.deepEqual(s.rows.map((r) => r.key), ["space:a", "group:E", "space:b", "group:G", "space:c"]);
+  const before = s.drop("group:G", "group:E", "upper");
+  assert.deepEqual(before.order, ["a", "c", "b"]);
+  assert.deepEqual(before.groups, [placed(E(), "b", "c"), g("G", ["c"])]);
+  const after = s.drop("group:G", "group:E", "lower");
+  assert.deepEqual(after.order, ["a", "c", "b"]);
+  assert.deepEqual(after.groups, [placed(E(), "c", "a"), g("G", ["c"])]);
+});
+
+test("two empty groups at one seat are stored in the order they are drawn in", () => {
+  const s = scene(list("a", "b"), [placed(E(), "b", "a"), F()]);
+  assert.deepEqual(s.rows.map((r) => r.key), ["space:a", "group:E", "space:b", "group:F"]);
+  const out = s.drop("group:F", "group:E", "upper");
+  assert.deepEqual(out.groups, [placed(F(), "b", "a"), placed(E(), "b", "a")]);
+  const again = scene(list("a", "b"), out.groups);
+  assert.deepEqual(again.rows.map((r) => r.key), ["space:a", "group:F", "group:E", "space:b"]);
+  assert.equal(again.drop("group:F", "group:E", "upper"), null);
+  assert.deepEqual(again.drop("group:F", "group:E", "lower").groups, [placed(E(), "b", "a"), placed(F(), "b", "a")]);
+});
+
+test("an empty group may be seated in any machine's block", () => {
+  const spaces = list(space("a"), space("v1", { machine: "vps" }), space("v2", { machine: "vps" }));
+  const s = scene(spaces, [E()]);
+  assert.deepEqual(s.drop("group:E", "space:v2", "upper").groups, [placed(E(), "v2", "v1")]);
+  assert.deepEqual(s.drop("group:E", "machine:vps", "upper").groups, [placed(E(), null, "a")]);
+  assert.deepEqual(s.drop("group:E", "machine:vps", "lower").groups, [placed(E(), "v1", null)]);
+});
+
+test("a space dropped on a seated empty group joins it, and the group keeps its place for the space to come to", () => {
+  const s = SEATED();
+  const out = s.drop("space:a", "group:E", "lower");
+  assert.deepEqual(out.order, ["a", "b", "c", "x"]);
+  assert.deepEqual(out.groups, [g("G", ["b", "c"]), placed(g("E", ["a"], "green"), "x", "c"), F()]);
+});
+
+test("a group that got its first space while it had a place: the space comes to the place, and the place is let go", () => {
+  const spaces = list("a", "b", "c", "x");
+  const facts = plainFacts(spaces);
+  const out = claimSeats({ spaces, groups: [g("G", ["b", "c"]), placed(g("E", ["a"], "green"), "x", "c")], facts, machines: READY });
+  assert.deepEqual(out.order, ["b", "c", "a", "x"]);
+  assert.deepEqual(out.groups, [g("G", ["b", "c"]), g("E", ["a"], "green")]);
+  const here = claimSeats({ spaces, groups: [placed(g("E", ["x"], "green"), "x", "c")], facts, machines: READY });
+  assert.deepEqual(here.order, ["a", "b", "c", "x"], "it sat next to the space that joined");
+  assert.deepEqual(here.groups, [g("E", ["x"], "green")]);
+});
+
+test("claimSeats leaves a group in another machine's block than its place where it is, and has nothing to do for a group that is still empty", () => {
+  const spaces = list(space("a"), space("b"), space("v", { machine: "vps" }));
+  const facts = plainFacts(spaces);
+  const far = claimSeats({ spaces, groups: [placed(g("E", ["v"]), "b", "a")], facts, machines: READY });
+  assert.deepEqual(far.order, ["a", "b", "v"]);
+  assert.deepEqual(far.groups, [g("E", ["v"])]);
+  assert.equal(claimSeats({ spaces, groups: [placed(g("E", []), "b", "a"), g("G", ["a"])], facts, machines: READY }), null);
+});
+
+test("another seat next to a space that leaves for its group's place stays where it is", () => {
+  const spaces = list("a", "s", "b", "c");
+  const groups = [placed(F(), "s", "a"), placed(g("E", ["s"], "green"), "c", "b")];
+  const out = claimSeats({ spaces, groups, facts: plainFacts(spaces), machines: READY });
+  assert.deepEqual(out.order, ["a", "b", "s", "c"]);
+  assert.deepEqual(out.groups, [placed(F(), "b", "a"), g("E", ["s"], "green")]);
+  const joining = scene(spaces, [placed(F(), "s", "a"), placed(E(), "c", "b")]);
+  assert.deepEqual(joining.rows.map((r) => r.key), ["space:a", "group:F", "space:s", "space:b", "group:E", "space:c"]);
+  assert.deepEqual(joining.drop("space:s", "group:E", "upper").groups, [placed(F(), "b", "a"), placed(g("E", ["s"], "green"), "c", "b")]);
 });
 
 test("while a machine is not ready, a group storing an id that is not listed takes no drop; one storing no id still does", () => {
@@ -255,11 +379,17 @@ test("random scenes: every drop keeps machine blocks, is stable for its groups, 
         }
       }
     }
-    const groups = Array.from({ length: Math.floor(r() * 3) }, (_, i) => g(`G${i}`, spaces.filter(() => r() < 0.4).map((s) => s.id)));
+    const anchor = () => (r() < 0.3 ? null : spaces[Math.floor(r() * n)].id);
+    const groups = [
+      ...Array.from({ length: Math.floor(r() * 3) }, (_, i) => g(`G${i}`, spaces.filter(() => r() < 0.4).map((s) => s.id))),
+      ...Array.from({ length: Math.floor(r() * 3) }, (_, i) => ({ ...g(`E${i}`, []), place: { before: anchor(), after: anchor() } })),
+    ];
     const folded = { groups: groups.filter(() => r() < 0.3).map((x) => x.id), machines: [] };
     const rows = buildRows({ spaces, groups, facts, colors: {}, folded, machines: READY });
     const parents = parentsOf(spaces, facts);
     const machineOf = new Map(spaces.map((s) => [s.id, s.machine]));
+    const units = (sp, gr) => seatEmpty(arrange(sp, gr, parents), emptyGroups(sp, gr, parents, READY))
+      .map((b) => b.entries.map((e) => (e.id === null ? `(${e.group})` : e.id)));
     for (const dragged of rows.filter((x) => x.draggable)) {
       for (let row = 0; row < rows.length; row++) {
         for (const half of ["upper", "lower"]) {
@@ -269,6 +399,12 @@ test("random scenes: every drop keeps machine blocks, is stable for its groups, 
           assert.deepEqual(out.order.map((id) => machineOf.get(id)), spaces.map((s) => s.machine), where);
           assert.deepEqual(drawnOrder(arrange(inOrder(spaces, out.order), out.groups, parents)), out.order, where);
           assert.ok(out.line.row >= 0 && out.line.row <= rows.length, where);
+          const moved = new Set(dragged.empty ? [`(${dragged.group})`] : dragged.kind === "space" ? [dragged.id]
+            : groups.find((x) => x.id === dragged.group).spaces);
+          if (rows[row].empty) moved.add(`(${rows[row].group})`);
+          const rest = (blocks) => blocks.map((b) => b.filter((u) => !moved.has(u)));
+          assert.deepEqual(rest(units(inOrder(spaces, out.order), out.groups)), rest(units(spaces, groups)), `${where}: the rest stays in its order`);
+          if (dragged.empty) assert.ok(units(spaces, out.groups).flat().includes(`(${dragged.group})`), `${where}: it has a seat`);
         }
       }
     }

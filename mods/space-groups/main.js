@@ -4,7 +4,7 @@ import {
   spaces, machines, panes, theme, settings, shared, setShared, run, exec, checking, props, openOverlay, closeOverlay,
   window, focused,
 } from "herdr";
-import { GIT_ARGS, REJECTED, withCounts, withBranch, listed } from "./git.js";
+import { GIT_ARGS, REJECTED, withCounts, withBranch, listed, settled } from "./git.js";
 import {
   answer, afterFailure, afterSuccess, retryAt, dueRetries, tickJobs, enqueue, nextJob, forgetDead,
 } from "./asking.js";
@@ -14,7 +14,7 @@ import {
 } from "./groups.js";
 import { SYNC_START, syncMoves, inOrder } from "./order.js";
 import { buildRows } from "./rows.js";
-import { dropAt } from "./drop.js";
+import { dropAt, claimSeats } from "./drop.js";
 import { FOLD_KEYS, readFolded, toggleFold, activeId, followActive, existingFolds } from "./fold.js";
 import { spaceColors } from "./colors.js";
 import { menuItems, LIST_MENU } from "./menu.js";
@@ -128,7 +128,14 @@ export default class SpaceGroups extends View {
     const colors = spaceColors(shared(COLORS_KEY), all, ms);
     if (colors.changed) setShared(COLORS_KEY, colors.colors);
     const stored = readGroups(shared(GROUPS_KEY));
-    const groups = pruneGroups(stored, all, ms);
+    let groups = pruneGroups(stored, all, ms);
+    const claim = settled(all, ms, this.facts)
+      ? claimSeats({ spaces: inOrder(all, this.sync.pending), groups, facts: this.facts, machines: ms })
+      : null;
+    if (claim) {
+      groups = claim.groups;
+      this.sync = { ...this.sync, pending: claim.order, sent: null };
+    }
     if (groups !== stored) setShared(GROUPS_KEY, groups);
 
     const sync = syncMoves({ spaces: all, machines: ms, facts: this.facts, groups, now: Date.now(), state: this.sync });
@@ -368,9 +375,8 @@ export default class SpaceGroups extends View {
       .child(div().flex_1().min_w(0))
       .when(closed, (el) => el.child(div().flex_none().text_color(quiet).child(String(row.count))))
       .when(dot !== null, (el) => el.child(statusDisc(t, dot)))
-      .when(!row.empty, (el) => el
-        .on_click((_e, cx) => this.click(row.key, () => this.toggle("groups", row.group, cx)))
-        .on_mouse_down("left", (e, cx) => this.press(row, e, cx)))
+      .when(!row.empty, (el) => el.on_click((_e, cx) => this.click(row.key, () => this.toggle("groups", row.group, cx))))
+      .on_mouse_down("left", (e, cx) => this.press(row, e, cx))
       .on_mouse_down("right", own(() => this.openEditor(row.group)));
   }
 

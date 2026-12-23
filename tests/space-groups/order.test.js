@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  arrange, emptyGroups, locate, drawnOrder, inOrder, movesBetween, applyMoves, syncMoves, syncBasis, SYNC_START, RESEND, MAX_SENDS, BUDGET,
-  BUDGET_SPAN,
+  arrange, emptyGroups, seatEmpty, placesIn, locate, drawnOrder, inOrder, movesBetween, applyMoves, syncMoves, syncBasis, SYNC_START, RESEND,
+  MAX_SENDS, BUDGET, BUDGET_SPAN,
 } from "../../mods/space-groups/order.js";
 import { parentsOf } from "../../mods/space-groups/git.js";
 import { space, list, READY, main, linked, plain, plainFacts, g, seeded, shuffle } from "./fixtures.js";
@@ -549,4 +549,54 @@ test("a changed basis starts a fresh budget, and a drop after a spent budget is 
   assert.deepEqual(regrouped.moves, [{ id: "b", index: 2 }]);
   const dropped = syncMoves({ ...AXB, spaces: list("a", "x", "b"), groups: [g("G", ["a", "b"])], now: 200000, state: { ...spent, pending: ["x", "a", "b"] } });
   assert.deepEqual(dropped.moves, [{ id: "x", index: 1 }]);
+});
+
+const placed = (group, before, after) => ({ ...group, place: { before, after } });
+const seated = (spaces, groups, facts = plainFacts(spaces), machines = READY) => {
+  const parents = parentsOf(spaces, facts);
+  return seatEmpty(arrange(spaces, groups, parents), emptyGroups(spaces, groups, parents, machines));
+};
+const drawn = (blocks) => blocks.map((b) => b.entries.map((e) => (e.id === null ? `(${e.group})` : e.id)));
+
+test("an empty group with a place is seated before the space it names, as an entry with no space", () => {
+  const spaces = list("a", "b", "c");
+  const blocks = seated(spaces, [placed(g("E", []), "b", "a")]);
+  assert.deepEqual(drawn(blocks), [["a", "(E)", "b", "c"]]);
+  assert.deepEqual(blocks[0].entries[1], { id: null, children: [], group: "E" });
+  assert.deepEqual(drawnOrder(blocks), ["a", "b", "c"], "a seat is no space");
+});
+
+test("when the space before which it sat is gone, the group is seated after the other one; with both gone it has no seat", () => {
+  const spaces = list("a", "c");
+  assert.deepEqual(drawn(seated(spaces, [placed(g("E", []), "b", "a")])), [["a", "(E)", "c"]]);
+  assert.deepEqual(drawn(seated(spaces, [placed(g("E", []), null, "c")])), [["a", "c", "(E)"]]);
+  assert.deepEqual(drawn(seated(spaces, [placed(g("E", []), "b", "z")])), [["a", "c"]]);
+  assert.deepEqual(drawn(seated(spaces, [g("E", [])])), [["a", "c"]]);
+});
+
+test("a seat next to a group's member, or to a worktree child, is outside the whole group and the whole unit", () => {
+  const spaces = list("a", "b", "c", "app", "feat");
+  const facts = { ...plainFacts(spaces), app: main("/r/.git"), feat: linked("/r/.git") };
+  const G = g("G", ["b", "c"]);
+  assert.deepEqual(drawn(seated(spaces, [G, placed(g("E", []), "c", null)], facts)), [["a", "(E)", "b", "c", "app"]]);
+  assert.deepEqual(drawn(seated(spaces, [G, placed(g("E", []), null, "b")], facts)), [["a", "b", "c", "(E)", "app"]]);
+  assert.deepEqual(drawn(seated(spaces, [G, placed(g("E", []), null, "feat")], facts)), [["a", "b", "c", "app", "(E)"]]);
+});
+
+test("only an empty group is seated, in the block of the space it names, and two at one seat keep their stored order", () => {
+  const spaces = list(space("a"), space("v1", { machine: "vps" }), space("v2", { machine: "vps" }));
+  const groups = [placed(g("G", ["a"]), "v2", null), placed(g("E", []), "v2", "a"), placed(g("F", []), "v2", null)];
+  assert.deepEqual(drawn(seated(spaces, groups, plainFacts(spaces), VPS)), [["a"], ["v1", "(E)", "(F)", "v2"]]);
+});
+
+test("placesIn gives each seat the spaces of the nearest entries around it", () => {
+  const spaces = list("a", "b", "c", "d");
+  const blocks = seated(spaces, [g("G", ["b", "c"]), placed(g("E", []), "a", null), placed(g("F", []), "d", null), placed(g("H", []), "d", null), placed(g("I", []), null, "d")]);
+  assert.deepEqual(drawn(blocks), [["(E)", "a", "b", "c", "(F)", "(H)", "d", "(I)"]]);
+  assert.deepEqual(placesIn(blocks), [
+    { id: "E", before: "a", after: null },
+    { id: "F", before: "d", after: "c" },
+    { id: "H", before: "d", after: "c" },
+    { id: "I", before: null, after: "d" },
+  ]);
 });

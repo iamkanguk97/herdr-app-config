@@ -20,14 +20,24 @@ export function readGroups(value) {
   const out = [];
   for (const item of value) {
     if (!item || typeof item.id !== "string" || item.id === "" || out.some((x) => x.id === item.id)) continue;
+    const place = readPlace(item.place);
     out.push({
       id: item.id,
       name: typeof item.name === "string" ? item.name : NEW_GROUP_NAME,
       color: GROUP_COLORS.includes(item.color) ? item.color : "blue",
       spaces: Array.isArray(item.spaces) ? [...new Set(item.spaces.filter((s) => typeof s === "string"))] : [],
+      ...(place ? { place } : {}),
     });
   }
   return out;
+}
+
+// A group with no space has nothing in Herdr's order to say where it is, so it may store a place:
+// the spaces it was put between. See seatEmpty.
+function readPlace(value) {
+  const before = typeof value?.before === "string" ? value.before : null;
+  const after = typeof value?.after === "string" ? value.after : null;
+  return before === null && after === null ? null : { before, after };
 }
 
 export function pickGroupColor(groups) {
@@ -79,6 +89,29 @@ export function setGroupColor(groups, id, color) {
 
 export function ungroup(groups, id) {
   return groups.some((x) => x.id === id) ? groups.filter((x) => x.id !== id) : groups;
+}
+
+// seats: { id, before, after } of every seated group, in the order they are drawn. Two groups can share
+// a seat, and there the stored order is the drawn order, so the placed groups trade their slots to match.
+export function placeGroups(groups, seats) {
+  const known = seats.filter((s) => groups.some((x) => x.id === s.id));
+  const slots = groups.map((x, i) => (known.some((s) => s.id === x.id) ? i : -1)).filter((i) => i >= 0);
+  const out = [...groups];
+  known.forEach((s, k) => {
+    const x = groups.find((y) => y.id === s.id);
+    const same = x.place?.before === s.before && x.place?.after === s.after;
+    out[slots[k]] = same ? x : { ...x, place: { before: s.before, after: s.after } };
+  });
+  return out.every((x, i) => x === groups[i]) ? groups : out;
+}
+
+export function unplace(groups, ids) {
+  if (!groups.some((x) => x.place && ids.includes(x.id))) return groups;
+  return groups.map((x) => {
+    if (!x.place || !ids.includes(x.id)) return x;
+    const { place: _place, ...rest } = x;
+    return rest;
+  });
 }
 
 export function pruneGroups(groups, spaces, machines) {

@@ -1,7 +1,7 @@
 // No herdr import: tests run this file under plain Node.
 
 import { parentsOf } from "./git.js";
-import { arrange, emptyGroups } from "./order.js";
+import { arrange, emptyGroups, seatEmpty } from "./order.js";
 
 export const LOCAL_NAME = "This computer";
 
@@ -37,14 +37,27 @@ export function buildRows({ spaces, groups, facts, colors, folded, machines }) {
     };
   };
 
-  for (const { machine, entries } of arrange(spaces, groups, parents)) {
+  const emptyRow = (x, where) => ({
+    kind: "group", key: `group:${x.id}`, group: x.id, name: x.name, color: x.color,
+    folded: false, count: 0, status: null, current: false, draggable: true, empty: true, ...where,
+  });
+
+  const empty = spaces.length === 0 ? [] : emptyGroups(spaces, groups, parents, machines);
+  const blocks = seatEmpty(arrange(spaces, groups, parents), empty);
+  // A seat in a folded machine's block is hidden with the block, not drawn at the end.
+  const seated = new Set(blocks.flatMap((b) => b.entries.filter((e) => e.id === null).map((e) => e.group)));
+  for (const { machine, entries } of blocks) {
     if (headers) {
-      const count = entries.reduce((n, e) => n + 1 + e.children.length, 0);
+      const count = entries.reduce((n, e) => (e.id === null ? n : n + 1 + e.children.length), 0);
       const isFolded = folded.machines.includes(machine);
       out.push({ kind: "machine", key: `machine:${machine ?? ""}`, machine, name: machine ?? LOCAL_NAME, folded: isFolded, count });
       if (isFolded) continue;
     }
     entries.forEach((e, i) => {
+      if (e.id === null) {
+        out.push(emptyRow(groupById.get(e.group), { machine, entry: i }));
+        return;
+      }
       if (e.group !== null && entries[i - 1]?.group !== e.group) {
         let end = i;
         while (entries[end]?.group === e.group) end++;
@@ -62,12 +75,6 @@ export function buildRows({ spaces, groups, facts, colors, folded, machines }) {
       for (const c of e.children) out.push(spaceRow(c, i, e.group, true));
     });
   }
-  if (spaces.length === 0) return out;
-  for (const x of emptyGroups(spaces, groups, parents, machines)) {
-    out.push({
-      kind: "group", key: `group:${x.id}`, group: x.id, name: x.name, color: x.color,
-      folded: false, count: 0, status: null, current: false, draggable: false, empty: true,
-    });
-  }
+  for (const x of empty) if (!seated.has(x.id)) out.push(emptyRow(x, {}));
   return out;
 }
