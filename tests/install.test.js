@@ -366,6 +366,15 @@ test("an option given as a flag is not asked, and the others are numbered from 1
   assert.deepEqual(fruits(home), { fruit: "apple", size: "medium" });
 });
 
+test("in the real layout only Season's description has one line per choice, so only it is listed by its lines", () => {
+  const options = JSON.parse(read(REPO, "layouts", `${LAYOUT}.json`)).options;
+  const listedByLines = Object.keys(options).filter((key) => {
+    const choices = options[key].kind === "switch" ? 2 : options[key].choices.length;
+    return (options[key].description ?? "").split("\n").length === choices;
+  });
+  assert.deepEqual(listedByLines, ["season"]);
+});
+
 for (const tool of Object.keys(JSON_TOOLS)) {
   const skip = NO_TERMINAL || (!usable(tool) && `no ${tool}`);
   test(`the pointer starts on the choice saved in settings.json, else on the default (${tool} only)`, { skip }, () => {

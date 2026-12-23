@@ -26,7 +26,7 @@
     "effects": {
       "kind": "choice",
       "label": "Seasonal effect",
-      "description": "How much falls over the window. While on, Herdr redraws the window about 30 times a second, which uses CPU and battery; Off uses none. Effects pause while Herdr is not the active window.",
+      "description": "How much falls over the window.\nWhile on, Herdr redraws the window about 30 times a second, which uses CPU and battery.\nOff uses none. Effects pause while Herdr is not the active window.",
       "default": "off",
       "choices": [
         { "value": "off", "label": "Off" },
