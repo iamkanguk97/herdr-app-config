@@ -2,9 +2,12 @@
 
 [English](README.en.md)
 
-[Herdr](https://herdr.dev) 앱을 제 취향대로 꾸미는 설정입니다. 지금은 **계절** 기능이 들어 있습니다. 계절에 따라 창의 색이 바뀌고, 벚꽃잎, 반딧불이, 단풍잎, 눈이 창 위에 떠다닙니다.
+[Herdr](https://herdr.dev) 앱을 제 취향대로 꾸미는 설정입니다. 지금은 두 가지 기능이 들어 있습니다.
 
-> 아직 만드는 중입니다. 창 배치, 패널, 키는 앞으로 추가합니다. 지금 들어 있는 `seasons-lab`은 계절 옵션을 써 보기 위한 임시 레이아웃이고, 계절 테마의 색은 초안입니다.
+- **계절**: 계절에 따라 창의 색이 바뀌고, 벚꽃잎, 반딧불이, 단풍잎, 눈이 창 위에 떠다닙니다.
+- **Space 그룹**: 사이드바의 space를 이름과 색이 있는 그룹으로 묶습니다.
+
+> 아직 만드는 중입니다. 창 배치, 패널, 키는 앞으로 추가합니다. 지금 들어 있는 `seasons-lab`은 이 기능들을 써 보기 위한 임시 레이아웃이고, 계절 테마의 색은 초안입니다.
 
 ## 계절
 
@@ -18,6 +21,29 @@
 - 계절마다 라이트 테마와 다크 테마가 하나씩 있습니다. 이름은 `seasons-<계절>-<light|dark>`이고 모두 8개입니다.
 - 효과는 창 전체 위에 옅게 그려집니다. 터미널 글자 뒤가 아니라 위에 뜨고, 클릭은 그대로 통과합니다.
 - Herdr가 활성 창이 아니거나 보이지 않으면 효과는 사라지고 멈춥니다. 돌아오면 다시 시작합니다.
+
+## Space 그룹
+
+`seasons-lab` 레이아웃에서는 Herdr의 기본 Spaces 목록 대신 `space-groups` mod가 목록을 그립니다.
+
+- **그룹 만들기**: 목록 위의 + 버튼을 누르고 `New group`을 고릅니다. 이름을 쓰고 여섯 가지 색 중 하나를 고릅니다. 나중에 바꾸거나 그룹을 풀려면 그룹 줄을 오른쪽 클릭합니다.
+- **space 넣기**: space를 그룹으로 끌어다 놓습니다. space를 오른쪽 클릭해서 `Add to "그룹 이름"`을 골라도 됩니다.
+- **접기**: 그룹 줄을 누르면 접히고, 다시 누르면 펼쳐집니다. 접힌 그룹에는 space 수가 보입니다. 안에 일하는 중이거나, 끝났거나, 답을 기다리는 에이전트가 있으면 점도 보입니다.
+- **순서 바꾸기**: space나 그룹을 끌어서 옮깁니다. 끄는 동안 Esc를 누르면 취소됩니다.
+- **git worktree**: worktree에서 연 space는 원래 저장소의 space 아래에 들여서 보여 줍니다. 원래 저장소의 space가 열려 있을 때만 그렇습니다.
+- **브랜치**: space 옆에 브랜치 이름과, 원격보다 앞서거나 뒤처진 커밋 수(↑↓)를 보여 줍니다. `main`과 `master`는 이름을 생략합니다.
+
+### 새 space를 여는 폴더
+
++ 버튼을 누르면 나오는 메뉴에서 고릅니다. 목록의 빈 곳을 오른쪽 클릭해도 같은 메뉴가 나옵니다.
+
+| 메뉴 | 하는 일 |
+|---|---|
+| `New space` | 기본 폴더에서 엽니다. 기본 폴더를 정하지 않았으면 포커스된 터미널의 폴더에서 엽니다 |
+| `New space in folder…` | 시스템의 폴더 선택 창에서 고른 폴더로 엽니다 |
+| `Set default folder…` | 기본 폴더를 정합니다. 정한 폴더는 `New space` 옆에 보입니다 |
+
+새 space는 목록 맨 끝에 들어갑니다. worktree에서 연 space만 원래 저장소의 space 아래로 갑니다. `cmd-n`은 Herdr의 기본 동작 그대로라서 기본 폴더를 쓰지 않습니다.
 
 ## 설치
 
@@ -101,12 +127,14 @@ curl -fsSL https://raw.githubusercontent.com/iamkanguk97/herdr-app-config/main/u
 
 - `settings.json`에 저장된 선택과 `settings.json.bak`
 - Herdr가 저장해 둔 상태: `layouts/.state/`의 레이아웃 상태, `shared.json`의 `seasons.current`와 `seasons.applied`
+- Space 그룹: `shared.json`의 `space-groups.groups`(그룹)와 `space-groups.folder`(기본 폴더), `data/space-groups/`(접어 둔 그룹)
 
 ## 개발
 
 ```sh
 npm test                       # Node 22 이상. 설치 화면 테스트는 python3가 없으면 건너뜁니다
 herdr-app check mods/seasons
+herdr-app check mods/space-groups
 ./install.sh --yes             # 고친 파일을 Herdr 홈에 반영
 ```
 
@@ -117,6 +145,12 @@ herdr-app check mods/seasons
 | `mods/seasons/field.js` | 입자를 어디에 두고 언제 내보내고 다시 들일지 정합니다 |
 | `mods/seasons/effects/` | 계절별 모양, 색, 움직임 값 |
 | `mods/seasons/main.js` | 위의 것들을 Herdr에 연결하고 입자를 그립니다 |
+| `mods/space-groups/groups.js` | 그룹을 만들고 고칩니다 |
+| `mods/space-groups/order.js` | space를 보여 줄 순서를 정하고 Herdr의 순서를 거기에 맞춥니다 |
+| `mods/space-groups/drop.js` | 끌어다 놓은 것이 어디로 가는지, 빈 그룹이 어디에 남는지 정합니다 |
+| `mods/space-groups/git.js`, `asking.js` | 저장소, worktree, 브랜치를 git에 묻습니다 |
+| `mods/space-groups/rows.js`, `view.js`, `menu.js`, `fold.js`, `colors.js` | 목록의 줄, 표시, 메뉴, 접힘, 색을 정합니다 |
+| `mods/space-groups/main.js` | 위의 것들을 Herdr에 연결하고 목록을 그립니다 |
 
 - 움직임은 Herdr의 native 모션(`transition`, `loop`, `spin`)이 맡습니다. mod는 입자가 바뀔 때만, 약 1.5초마다 다시 그립니다.
 - 현재 계절은 다른 mod가 `shared("seasons.current")`로 읽을 수 있습니다.
@@ -125,7 +159,8 @@ herdr-app check mods/seasons
 
 - 코드는 Herdr가 제공하는 문서(`AGENTS.md`, `herdr.d.ts`, `gpui-kit.d.ts`)를 보고 새로 썼습니다.
 - 창 전체 위에 효과를 띄우는 아이디어는 [speardragon/herdr-app-config](https://github.com/speardragon/herdr-app-config)에서 얻었습니다. 크기가 0인 floating block에서 입자를 넘치게 그리고, `window.json`에서 창 크기를 읽는 방법입니다.
-- 입자 모양(SVG)은 이 저장소를 위해 직접 그렸습니다.
+- Space 그룹은 Chrome의 탭 그룹에서 아이디어를 얻었습니다. 목록의 모양과 동작은 Herdr의 기본 Spaces 목록을 따랐습니다. 동작을 확인하려고 기본 mod의 코드 일부를 읽었지만 복사하지는 않았습니다.
+- 입자 모양과 아이콘(SVG)은 이 저장소를 위해 직접 그렸습니다.
 
 ## 라이선스
 

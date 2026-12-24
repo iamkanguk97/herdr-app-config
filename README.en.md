@@ -2,9 +2,12 @@
 
 [한국어](README.md)
 
-My setup for the [Herdr](https://herdr.dev) app. For now it holds the **seasons**: the window's colors follow the season, and cherry petals, fireflies, maple leaves or snow drift over the window.
+My setup for the [Herdr](https://herdr.dev) app. For now it holds two things:
 
-> Work in progress. A window layout, panels and keys come later. `seasons-lab` is a temporary layout for trying the season options, and the seasonal theme colors are a first draft.
+- **Seasons**: the window's colors follow the season, and cherry petals, fireflies, maple leaves or snow drift over the window.
+- **Space groups**: the sidebar's spaces go in groups with a name and a color.
+
+> Work in progress. A window layout, panels and keys come later. `seasons-lab` is a temporary layout for trying these, and the seasonal theme colors are a first draft.
 
 ## Seasons
 
@@ -18,6 +21,29 @@ My setup for the [Herdr](https://herdr.dev) app. For now it holds the **seasons*
 - Each season has a light and a dark theme, `seasons-<season>-<light|dark>`, eight in all.
 - Effects are drawn faintly over the whole window, above the terminal text. Clicks pass through.
 - While Herdr is not the active window, or is hidden, effects fade out and stop. They start again when it is back.
+
+## Space groups
+
+In the `seasons-lab` layout the `space-groups` mod draws the Spaces list in place of Herdr's own.
+
+- **Make a group**: click + above the list and choose `New group`. Type a name and pick one of six colors. To change them later, or to ungroup, right-click the group's row.
+- **Add a space**: drag it onto the group, or right-click it and choose `Add to "group name"`.
+- **Fold**: click the group's row, and click again to unfold. A folded group shows how many spaces it holds, and a dot if an agent inside is working, has finished or is waiting for you.
+- **Reorder**: drag a space or a group. Esc cancels the drag.
+- **Git worktrees**: a space opened in a worktree is indented under the space of its main checkout, while that one is open.
+- **Branches**: beside each space are its branch and how many commits it is ahead of or behind the remote (↑↓). `main` and `master` are not named.
+
+### The folder a new space opens in
+
+Choose from the + menu. Right-clicking an empty part of the list opens the same menu.
+
+| Item | What it does |
+|---|---|
+| `New space` | opens in the default folder, or in the focused terminal's folder if you have not set one |
+| `New space in folder…` | opens in a folder you pick in the system's folder picker |
+| `Set default folder…` | sets the default folder, which is then shown beside `New space` |
+
+A new space goes at the end of the list, except one in a worktree, which goes under its main checkout's space. `cmd-n` is still Herdr's own command and does not use the default folder.
 
 ## Install
 
@@ -101,12 +127,14 @@ It removes only the files listed in `.herdr-app-config.files`, after switching t
 
 - your choices in `settings.json`, and `settings.json.bak`
 - what Herdr saved: the layout's state in `layouts/.state/`, and `seasons.current` and `seasons.applied` in `shared.json`
+- space groups: `space-groups.groups` (the groups) and `space-groups.folder` (the default folder) in `shared.json`, and `data/space-groups/` (which groups are folded)
 
 ## Development
 
 ```sh
 npm test                       # Node 22 or later; the install-screen tests are skipped without python3
 herdr-app check mods/seasons
+herdr-app check mods/space-groups
 ./install.sh --yes             # copy your edits into the Herdr home
 ```
 
@@ -117,6 +145,12 @@ herdr-app check mods/seasons
 | `mods/seasons/field.js` | places the particles and decides when they leave and come back |
 | `mods/seasons/effects/` | each season's shapes, colors and motion values |
 | `mods/seasons/main.js` | connects these to Herdr and draws the particles |
+| `mods/space-groups/groups.js` | makes and changes groups |
+| `mods/space-groups/order.js` | decides the order spaces are shown in and brings Herdr's order in line |
+| `mods/space-groups/drop.js` | decides where a dragged row lands and where an empty group stays |
+| `mods/space-groups/git.js`, `asking.js` | ask git about repositories, worktrees and branches |
+| `mods/space-groups/rows.js`, `view.js`, `menu.js`, `fold.js`, `colors.js` | the list's rows, how they look, menus, folding and colors |
+| `mods/space-groups/main.js` | connects these to Herdr and draws the list |
 
 - Herdr's native motion (`transition`, `loop`, `spin`) moves the particles. The mod renders only when particles change, about every 1.5 seconds.
 - Other mods can read the current season with `shared("seasons.current")`.
@@ -125,7 +159,8 @@ herdr-app check mods/seasons
 
 - The code was written from the documentation Herdr provides (`AGENTS.md`, `herdr.d.ts`, `gpui-kit.d.ts`).
 - The idea of drawing effects over the whole window comes from [speardragon/herdr-app-config](https://github.com/speardragon/herdr-app-config): a floating block of no size whose particles overflow it, and the window size read from `window.json`.
-- The particle shapes (SVG) were drawn for this repository.
+- Space groups take their idea from Chrome's tab groups. The list looks and behaves like Herdr's own Spaces list; parts of that mod's code were read to check how it behaves, and none was copied.
+- The particle shapes and icons (SVG) were drawn for this repository.
 
 ## License
 
