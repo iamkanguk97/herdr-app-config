@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { menuItems, listMenu } from "../../mods/space-groups/menu.js";
+import { menuItems, listMenu, groupMenu } from "../../mods/space-groups/menu.js";
 import { buildRows } from "../../mods/space-groups/rows.js";
 import { space, list, main, linked, plain, plainFacts, g, READY } from "./fixtures.js";
 
@@ -120,4 +120,16 @@ test("the list menu: New space, in a folder to pick, New group, and the default 
   assert.deepEqual(listMenu("/home/me/dev", "/home/me"), [
     { action: "new-space", label: "New space", folder: "/home/me/dev", hint: "~/dev" }, ...rest,
   ]);
+});
+
+test("a group's items make a space in it: in the default folder, or in one to pick", () => {
+  const pick = { action: "pick-space-in", label: "New space in folder…", group: "G" };
+  assert.deepEqual(groupMenu("G", null, null, "/home/me"), [{ action: "new-space-in", label: "New space", group: "G" }, pick]);
+  assert.deepEqual(groupMenu("G", null, "/home/me/dev", "/home/me"), [
+    { action: "new-space-in", label: "New space", group: "G", hint: "~/dev" }, pick,
+  ]);
+});
+
+test("a group on another computer gets New space only: the default folder and the picker are this computer's", () => {
+  assert.deepEqual(groupMenu("G", "vps", "/home/me/dev", "/home/me"), [{ action: "new-space-in", label: "New space", group: "G" }]);
 });

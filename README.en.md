@@ -28,6 +28,7 @@ In the `seasons-lab` layout the `space-groups` mod draws the Spaces list in plac
 
 - **Make a group**: click + above the list and choose `New group`. Type a name and pick one of six colors. To change them later, or to ungroup, right-click the group's row.
 - **Add a space**: drag it onto the group, or right-click it and choose `Add to "group name"`.
+- **Make a new space in a group**: right-click the group's row and choose `New space` or `New space in folder…`. The new space is the last one in the group, and a folded group unfolds.
 - **Fold**: click the group's row, and click again to unfold. A folded group shows how many spaces it holds, and a dot if an agent inside is working, has finished or is waiting for you.
 - **Reorder**: drag a space or a group. Esc cancels the drag.
 - **Git worktrees**: a space opened in a worktree is indented under the space of its main checkout, while that one is open.
@@ -43,7 +44,7 @@ Choose from the + menu. Right-clicking an empty part of the list opens the same 
 | `New space in folder…` | opens in a folder you pick in the system's folder picker |
 | `Set default folder…` | sets the default folder, which is then shown beside `New space` |
 
-A new space goes at the end of the list, except one in a worktree, which goes under its main checkout's space. `cmd-n` is still Herdr's own command and does not use the default folder.
+A new space made here goes at the end of the list, except one in a worktree, which goes under its main checkout's space. `New space` on a group's row opens in the same default folder. In a group on another computer it is made on that computer, without the default folder. `cmd-n` is still Herdr's own command and does not use the default folder.
 
 ## Install
 

@@ -17,11 +17,11 @@ import { buildRows } from "./rows.js";
 import { dropAt, claimSeats, pinEmpty } from "./drop.js";
 import { FOLD_KEYS, readFolded, toggleFold, activeId, followActive, existingFolds } from "./fold.js";
 import { spaceColors } from "./colors.js";
-import { menuItems, listMenu } from "./menu.js";
+import { menuItems, listMenu, groupMenu } from "./menu.js";
 import {
   MENU_ITEM, MENU_SEPARATOR, MENU_PADDING, LIST_WIDTH, isRail, pastSlop, halfOf, within, gitFolder, factsKey, detailParts,
   colorValue, statusKey, groupStatusKey, markInk, inkOn, blend, activeRowIndex, lineEdge, menuSize, actionFor, dueIn, restoreTarget,
-  isDraggedRow, ungroupLabel, readFolder,
+  isDraggedRow, ungroupLabel, readFolder, editorSize, madeSpace,
 } from "./view.js";
 
 const MOD = "space-groups";
@@ -40,7 +40,6 @@ const GROUP_GAP = 2;
 const MACHINE_H = 26;
 const RAIL_BAR_H = 12;
 const WATCH = 250;
-const EDITOR = { width: 236, height: 128 };
 
 export default class SpaceGroups extends View {
   init(_props, cx) {
@@ -77,15 +76,40 @@ export default class SpaceGroups extends View {
     this.scroll = ScrollHandle.new();
     this.keys = cx.focus_handle();
     this.picking = false;
+    this.joining = [];
     if (checking()) return;
     cx.spawn(async (cx) => {
       for (;;) this.command(await nextCommand(), cx);
     });
   }
 
-  command(name, cx) {
+  command(given, cx) {
+    const [name, group] = given.split(":");
     if (name === "pick-space") this.pick("Open", (folder) => run("space.new", { folder, machine: "" }), cx);
     else if (name === "pick-default") this.pick("Set default", (folder) => setShared(FOLDER_KEY, folder), cx);
+    else if (name === "new-space-in") this.newSpaceIn(group, cx);
+    else if (name === "pick-space-in") this.pick("Open", (folder) => this.newSpaceIn(group, cx, folder), cx);
+  }
+
+  // run() does not say which space it made and the group needs its id, which `herdr-app do` prints.
+  newSpaceIn(group, cx, picked = null) {
+    const machine = picked === null ? this.machineOf(group) : null;
+    const folder = picked ?? (machine === null ? readFolder(shared(FOLDER_KEY)) : null);
+    const args = { machine: machine ?? "", ...(folder === null ? {} : { folder }) };
+    cx.spawn(async (cx) => {
+      const made = await exec("herdr-app", ["do", "space.new", JSON.stringify(args)])
+        .then(madeSpace, (e) => ({ error: e?.message ?? String(e) }));
+      if (made.error !== undefined) {
+        notify({ title: "The space was not made", body: made.error, level: "error" });
+        return;
+      }
+      this.joining = [...this.joining, { id: made.id, group }];
+      cx.notify();
+    });
+  }
+
+  machineOf(group) {
+    return this.model().rows.find((row) => row.kind === "group" && row.group === group)?.machine ?? null;
   }
 
   pick(prompt, use, cx) {
@@ -154,7 +178,13 @@ export default class SpaceGroups extends View {
     const colors = spaceColors(shared(COLORS_KEY), all, ms);
     if (colors.changed) setShared(COLORS_KEY, colors.colors);
     const stored = readGroups(shared(GROUPS_KEY));
-    let groups = pruneGroups(stored, all, ms);
+    // An id can be known before its space is listed, and pruning would take it out again.
+    const joined = this.joining.filter((j) => all.some((s) => s.id === j.id));
+    if (joined.length > 0) {
+      this.joining = this.joining.filter((j) => !joined.includes(j));
+      this.scrolledTo = undefined;
+    }
+    let groups = pruneGroups(joined.reduce((now, j) => addToGroup(now, j.id, j.group), stored), all, ms);
     const known = settled(all, ms, this.facts);
     const claim = known
       ? claimSeats({ spaces: inOrder(all, this.sync.pending), groups, facts: this.facts, machines: ms })
@@ -177,7 +207,10 @@ export default class SpaceGroups extends View {
     this.armDue(cx, sync.due);
 
     const shown = inOrder(all, this.sync.pending);
-    const followed = followActive({ folded: this.folded, previous: this.previous, spaces: shown, groups, facts: this.facts });
+    const folded = joined.some((j) => this.folded.groups.includes(j.group))
+      ? { ...this.folded, groups: this.folded.groups.filter((x) => !joined.some((j) => j.group === x)) }
+      : this.folded;
+    const followed = followActive({ folded, previous: this.previous, spaces: shown, groups, facts: this.facts });
     this.previous = activeId(shown);
     if (this.setFolded(this.keptFolds(followed, { groups, spaces: all, machines: ms }))) redraw = true;
     if (this.previous !== this.scrolledTo) {
@@ -415,7 +448,7 @@ export default class SpaceGroups extends View {
       .when(dot !== null, (el) => el.child(statusDisc(t, dot)))
       .on_click((_e, cx) => this.click(row.key, () => (row.empty ? this.turn(row.group, cx) : this.toggle("groups", row.group, cx))))
       .on_mouse_down("left", (e, cx) => this.press(row, e, cx))
-      .on_mouse_down("right", own(() => this.openEditor(row.group)));
+      .on_mouse_down("right", own(() => this.openEditor(row.group, row.machine)));
   }
 
   machineRow(t, row) {
@@ -447,13 +480,13 @@ export default class SpaceGroups extends View {
           .child(div().size(22).rounded(6).bg(color).flex().items_center().justify_center()
             .text_size(11).font_semibold().text_color(markInk(color)).child(String(row.count)))
           .on_click((_e, cx) => this.toggle("groups", row.group, cx))
-          .on_mouse_down("right", own(() => this.openEditor(row.group)));
+          .on_mouse_down("right", own(() => this.openEditor(row.group, row.machine)));
       }
       return div().id(`row:${row.key}`).h(RAIL_BAR_H).flex_none().flex().items_center().justify_center()
         .tooltip(row.name)
         .child(div().w(22).h(4).rounded(2).bg(color))
         .when(!row.empty, (el) => el.on_click((_e, cx) => this.toggle("groups", row.group, cx)))
-        .on_mouse_down("right", own(() => this.openEditor(row.group)));
+        .on_mouse_down("right", own(() => this.openEditor(row.group, row.machine)));
     }
     return div().id(`row:${row.key}`).relative().h(ROW_H).flex_none().mx(6).rounded(6).flex().items_center().justify_center()
       .when(row.active, (el) => el.bg(t.selected))
@@ -554,8 +587,9 @@ export default class SpaceGroups extends View {
     openOverlay({ mod: MOD, kind: "popup", ...menuSize(items, LIST_WIDTH), props: { menu: "list", items } });
   }
 
-  openEditor(group) {
-    openOverlay({ mod: MOD, kind: "popup", ...EDITOR, props: { menu: "group", group } });
+  openEditor(group, machine = null) {
+    const items = groupMenu(group, machine, readFolder(shared(FOLDER_KEY)), home());
+    openOverlay({ mod: MOD, kind: "popup", ...editorSize(items), props: { menu: "group", group, items } });
   }
 
   initPopup(cx) {
@@ -620,18 +654,25 @@ export default class SpaceGroups extends View {
     this.closing = cx.timer.after(0, () => closeOverlay(this.popup.overlay));
   }
 
+  popupItems() {
+    return Array.isArray(this.popup.items) ? this.popup.items : [];
+  }
+
   renderMenu(t) {
-    const items = Array.isArray(this.popup.items) ? this.popup.items : [];
     return v_flex().id("menu").size_full().p(MENU_PADDING).text_size(13).text_color(t.foreground)
-      .children(items.map((item, i) => item.separator
+      .children(this.popupItems().map((item, i) => item.separator
         ? div().id(`sep:${i}`).h(MENU_SEPARATOR).flex_none().flex().items_center().px(4)
           .child(div().h(1).w_full().bg(t.border))
-        : h_flex().id(`item:${i}`).h(MENU_ITEM).flex_none().px(8).gap(12).rounded(4).items_center().justify_between()
-          .hover((s) => s.bg(t.hover))
-          .child(div().min_w(0).truncate().child(item.label))
-          .when(item.hint !== undefined, (el) => el
-            .child(div().flex_shrink_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(item.hint)))
-          .on_click(() => this.choose(item))));
+        : this.menuItem(t, item, i)));
+  }
+
+  menuItem(t, item, i) {
+    return h_flex().id(`item:${i}`).h(MENU_ITEM).flex_none().px(8).gap(12).rounded(4).items_center().justify_between()
+      .hover((s) => s.bg(t.hover))
+      .child(div().min_w(0).truncate().child(item.label))
+      .when(item.hint !== undefined, (el) => el
+        .child(div().flex_shrink_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(item.hint)))
+      .on_click(() => this.choose(item));
   }
 
   choose(item) {
@@ -656,6 +697,7 @@ export default class SpaceGroups extends View {
   }
 
   renderEditor(t, group) {
+    const items = this.popupItems();
     return v_flex().id("editor").size_full().p(8).gap(8).text_size(13).text_color(t.foreground)
       .child(Input.new(this.input).h(28).px(8).rounded(5).border(1).border_color(t.input).bg(t.background))
       .child(h_flex().id("colors").h(22).px(2).gap(8).items_center()
@@ -664,6 +706,9 @@ export default class SpaceGroups extends View {
           .tooltip(groupColorLabel(color))
           .when(color === group.color, (el) => el.child(svg(icon("check")).size(12)))
           .on_click(() => this.changeGroups((groups) => setGroupColor(groups, group.id, color))))))
+      .when(items.length > 0, (el) => el
+        .child(div().h(1).flex_none().bg(t.border))
+        .child(v_flex().flex_none().children(items.map((item, i) => this.menuItem(t, item, i)))))
       .child(div().h(1).flex_none().bg(t.border))
       .child(h_flex().id("ungroup").h(MENU_ITEM).flex_none().px(8).rounded(4).items_center()
         .hover((s) => s.bg(t.hover))
