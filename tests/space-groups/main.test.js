@@ -5,8 +5,8 @@ import { host, reset } from "../fake/herdr.js";
 import { space, list } from "./fixtures.js";
 import { RETRY_AFTER } from "../../mods/space-groups/asking.js";
 import { BUDGET } from "../../mods/space-groups/order.js";
-import { listMenu } from "../../mods/space-groups/menu.js";
-import { menuSize, LIST_WIDTH, MARK_DARK } from "../../mods/space-groups/view.js";
+import { listMenu, groupMenu } from "../../mods/space-groups/menu.js";
+import { menuSize, editorSize, LIST_WIDTH, MARK_DARK } from "../../mods/space-groups/view.js";
 import { element } from "../fake/gpui-kit.js";
 
 const GROUPS = "space-groups.groups";
@@ -438,7 +438,8 @@ test("the list menu's New group stores an empty group and opens the group editor
   const [, made] = host.shared[GROUPS];
   assert.deepEqual(made, { id: made.id, name: "Group", color: "green", spaces: [] });
   assert.deepEqual(host.closed, ["o-self"]);
-  assert.deepEqual(host.overlays, [{ mod: "space-groups", kind: "popup", width: 236, height: 128, props: { menu: "group", group: made.id } }]);
+  const items = groupMenu(made.id, null, null, "/home/me");
+  assert.deepEqual(host.overlays, [{ mod: "space-groups", kind: "popup", ...editorSize(items), props: { menu: "group", group: made.id, items } }]);
   assert.deepEqual(host.runs, []);
   const editor = await popup({ menu: "group", group: made.id });
   assert.deepEqual(texts(editor.find("ungroup")), ["Delete group"], "the editor found the new group");
@@ -491,7 +492,7 @@ test("in the rail an empty group is a bar with its name: a click does nothing, a
   assert.ok(bar.calls.some(([k, v]) => k === "tooltip" && v === "Later"));
   assert.ok(!bar.calls.some(([k]) => k === "on_click"));
   await view.fire("row:group:E", "on_mouse_down", "right", {});
-  assert.deepEqual(host.overlays.map((o) => o.props), [{ menu: "group", group: "E" }]);
+  assert.deepEqual(host.overlays.map((o) => o.props), [{ menu: "group", group: "E", items: groupMenu("E", null, null, "/home/me") }]);
 });
 
 test("a space dropped on an empty group comes to it, and the line is under the row while over it", async () => {
@@ -569,6 +570,168 @@ test("the editor of a group that stores no space offers Delete group, which dele
   await view.fire("ungroup", "on_click", {});
   assert.deepEqual(host.shared[GROUPS], [{ id: "G", name: "G", color: "blue", spaces: ["a"] }]);
   assert.deepEqual(host.closed, ["o-self"]);
+});
+
+// Herdr makes the space at the end of the list and shows it, then `herdr-app` prints its id.
+const herdrMakes = (id, { listed = true, ...more } = {}) => {
+  host.herdrApp = async () => {
+    if (listed) show(space(id, more));
+    return { code: 0, stdout: JSON.stringify({ space: id, tab: "tb", terminal: "t" }), stderr: "" };
+  };
+};
+const show = (made) => {
+  host.spaces = list(...host.spaces.map((s) => ({ ...s, active: false })), { ...made, active: true });
+  host.changed();
+};
+const asked = () => host.execs.filter(([command]) => command === "herdr-app").map(([, args]) => [...args.slice(0, 2), JSON.parse(args[2])]);
+
+test("a right-click on a group offers New space above Ungroup, and the popup hands it to the list and closes", async () => {
+  scene(list("a", "b"), [{ id: "G", name: "Work", color: "red", spaces: ["a"] }]);
+  host.shared[FOLDER] = "/home/me/dev";
+  const list_ = mount();
+  await list_.advance(50);
+  await list_.fire("row:group:G", "on_mouse_down", "right", {});
+  const items = groupMenu("G", null, "/home/me/dev", "/home/me");
+  assert.deepEqual(host.overlays, [{ mod: "space-groups", kind: "popup", ...editorSize(items), props: { menu: "group", group: "G", items } }]);
+  host.runs.length = 0;
+  const view = await popup(host.overlays[0].props);
+  assert.deepEqual(ids(view.tree()).filter((id) => /^(colors|item:.*|ungroup)$/.test(id)), ["colors", "item:0", "item:1", "ungroup"]);
+  assert.deepEqual(texts(view.find("item:0")), ["New space", "~/dev"]);
+  assert.deepEqual(texts(view.find("item:1")), ["New space in folder…"]);
+  await view.fire("item:0", "on_click", {});
+  assert.deepEqual(asked(), [["do", "space.new", { machine: "", folder: "/home/me/dev" }]], "the list made it");
+  await view.fire("item:1", "on_click", {});
+  assert.equal(host.pickers.length, 1, "the list asked for a folder");
+  assert.deepEqual(host.runs, [["space-groups.new-space-in:G", undefined], ["space-groups.pick-space-in:G", undefined]]);
+  assert.deepEqual(host.closed, ["o-self", "o-self"]);
+});
+
+test("New space in a group opens in the default folder and is the group's last space", async () => {
+  scene(list("a", "b", "c"), [{ id: "G", name: "Work", color: "red", spaces: ["a", "b"] }]);
+  host.shared[FOLDER] = "/home/me/dev";
+  host.applyMoves = true;
+  const view = mount();
+  await view.advance(50);
+  herdrMakes("n");
+  await command(view, "new-space-in:G");
+  assert.deepEqual(asked(), [["do", "space.new", { machine: "", folder: "/home/me/dev" }]]);
+  await view.advance(2000);
+  assert.deepEqual(host.shared[GROUPS][0].spaces, ["a", "b", "n"]);
+  assert.deepEqual(rowIds(view), ["row:group:G", "row:space:a", "row:space:b", "row:space:n", "row:space:c"]);
+  assert.deepEqual(host.spaces.map((s) => s.id), ["a", "b", "n", "c"]);
+});
+
+test("without a default folder New space in a group leaves the folder to Herdr", async () => {
+  scene(list("a"), [{ id: "G", name: "Work", color: "red", spaces: ["a"] }]);
+  const view = mount();
+  await view.advance(50);
+  herdrMakes("n");
+  await command(view, "new-space-in:G");
+  assert.deepEqual(asked(), [["do", "space.new", { machine: "" }]]);
+});
+
+test("New space in folder… in a group opens in the folder picked, and makes nothing on Cancel", async () => {
+  scene(list("a"), [{ id: "G", name: "Work", color: "red", spaces: ["a"] }]);
+  const view = mount();
+  await view.advance(50);
+  herdrMakes("n");
+  await command(view, "pick-space-in:G");
+  assert.equal(host.pickers.length, 1);
+  assert.deepEqual(asked(), [], "cancelled");
+  host.pickFolder = async () => "/work/new";
+  await command(view, "pick-space-in:G");
+  assert.deepEqual(asked(), [["do", "space.new", { machine: "", folder: "/work/new" }]]);
+  assert.deepEqual(host.shared[GROUPS][0].spaces, ["a", "n"]);
+});
+
+test("a space whose id is known before Herdr lists it joins its group once it is listed", async () => {
+  scene(list("a", "b"), [{ id: "G", name: "Work", color: "red", spaces: ["a"] }]);
+  const view = mount();
+  await view.advance(50);
+  herdrMakes("n", { listed: false });
+  await command(view, "new-space-in:G");
+  await view.advance(500);
+  assert.deepEqual(host.shared[GROUPS][0].spaces, ["a"]);
+  show(space("n"));
+  await view.advance(500);
+  assert.deepEqual(host.shared[GROUPS][0].spaces, ["a", "n"]);
+  host.shared[GROUPS] = [{ id: "G", name: "Work", color: "red", spaces: ["a"] }];
+  host.changed();
+  await view.advance(500);
+  assert.deepEqual(host.shared[GROUPS][0].spaces, ["a"], "it joins once: taken out later, it stays out");
+});
+
+test("a folded group unfolds for its new space and the list scrolls to it, though it was shown before its id was known", async () => {
+  scene(list("a", "b", "c"), [{ id: "G", name: "Work", color: "red", spaces: ["a"] }, { id: "H", name: "Other", color: "blue", spaces: ["b"] }]);
+  localStorage.setItem("groups.folded", JSON.stringify(["G", "H"]));
+  const view = mount();
+  await view.advance(50);
+  let answer;
+  host.herdrApp = () => new Promise((resolve) => { answer = resolve; });
+  await command(view, "new-space-in:G");
+  show(space("n"));
+  await view.advance(500);
+  assert.deepEqual(rowIds(view), ["row:group:G", "row:group:H", "row:space:c", "row:space:n"]);
+  host.scrolled.length = 0;
+  answer({ code: 0, stdout: '{"space":"n"}', stderr: "" });
+  await view.advance(500);
+  assert.deepEqual(rowIds(view), ["row:group:G", "row:space:a", "row:space:n", "row:group:H", "row:space:c"]);
+  assert.equal(localStorage.getItem("groups.folded"), JSON.stringify(["H"]));
+  assert.deepEqual(host.scrolled, [2]);
+});
+
+test("an empty group stays where it is when a space is made in it", async () => {
+  scene(list("a", "b"), [{ id: "E", name: "Later", color: "cyan", spaces: [], place: { before: "b", after: "a" } }]);
+  host.applyMoves = true;
+  const view = mount();
+  await view.advance(50);
+  herdrMakes("n");
+  await command(view, "new-space-in:E");
+  await view.advance(2000);
+  assert.deepEqual(rowIds(view), ["row:space:a", "row:group:E", "row:space:n", "row:space:b"]);
+});
+
+test("a group on another computer gets its new space there, with no folder of this one", async () => {
+  scene(list("a", space("v", { machine: "vps" })), [{ id: "V", name: "Remote", color: "red", spaces: ["v"] }]);
+  host.machines = [{ name: null, layout: "ready" }, { name: "vps", layout: "ready" }];
+  host.shared[FOLDER] = "/home/me/dev";
+  const view = mount();
+  await view.advance(50);
+  await view.fire("row:group:V", "on_mouse_down", "right", {});
+  assert.deepEqual(host.overlays[0].props.items, [{ action: "new-space-in", label: "New space", group: "V" }]);
+  herdrMakes("w", { machine: "vps" });
+  await command(view, "new-space-in:V");
+  await view.advance(500);
+  assert.deepEqual(asked(), [["do", "space.new", { machine: "vps" }]]);
+  assert.deepEqual(rowIds(view), ["row:machine:", "row:space:a", "row:machine:vps", "row:group:V", "row:space:v", "row:space:w"]);
+});
+
+test("a space that cannot be made says why and changes no group", async () => {
+  const groups = [{ id: "G", name: "Work", color: "red", spaces: ["a"] }];
+  scene(list("a"), groups);
+  const view = mount();
+  await view.advance(50);
+  host.herdrApp = async () => ({ code: 1, stdout: '{"error":"no such folder"}', stderr: "" });
+  await command(view, "new-space-in:G");
+  host.herdrApp = async () => { throw new Error("herdr-app not found"); };
+  await command(view, "new-space-in:G");
+  assert.deepEqual(host.notes.map((n) => [n.level, n.body]), [["error", "no such folder"], ["error", "herdr-app not found"]]);
+  assert.equal(host.shared[GROUPS], groups);
+});
+
+test("a group deleted while its folder is picked: the space is made and stays outside groups", async () => {
+  scene(list("a", "b"), [{ id: "G", name: "Work", color: "red", spaces: ["a"] }]);
+  const view = mount();
+  await view.advance(50);
+  herdrMakes("n");
+  host.pickFolder = async () => {
+    host.shared[GROUPS] = [];
+    return "/work/new";
+  };
+  await command(view, "pick-space-in:G");
+  await view.advance(500);
+  assert.deepEqual(rowIds(view), ["row:space:a", "row:space:b", "row:space:n"]);
+  assert.deepEqual(host.shared[GROUPS], []);
 });
 
 test("the list takes the keyboard only while a drag is under way", async () => {

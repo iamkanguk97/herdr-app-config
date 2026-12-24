@@ -137,6 +137,14 @@ export function menuSize(items, width = MENU_WIDTH) {
   return { width, height: body + 2 * MENU_PADDING };
 }
 
+const EDITOR = { width: 236, height: 128 };
+// The line above the items and the gaps around both, as the editor draws them.
+const EDITOR_SECTION = 17;
+
+export function editorSize(items) {
+  return { ...EDITOR, height: EDITOR.height + (items.length > 0 ? EDITOR_SECTION + items.length * MENU_ITEM : 0) };
+}
+
 export function readFolder(value) {
   return typeof value === "string" && value !== "" ? value : null;
 }
@@ -158,6 +166,7 @@ export function actionFor(item, id) {
   if (item.action === "new-space") return { run: item.folder ? ["space.new", { folder: item.folder, machine: "" }] : ["space.new"] };
   // Closing a popup drops what it waits for, so the list opens the folder picker, not the popup.
   if (item.action === "pick-space" || item.action === "pick-default") return { run: [`space-groups.${item.action}`] };
+  if (item.action === "new-space-in" || item.action === "pick-space-in") return { run: [`space-groups.${item.action}:${item.group}`] };
   if (item.action === "rename") return { run: ["space.rename", { id }] };
   if (item.action === "close") return { run: ["space.close", { id }] };
   const worktree = WORKTREE_ACTIONS[item.action];
@@ -168,6 +177,20 @@ export function actionFor(item, id) {
   const groups = GROUP_ACTIONS[item.action];
   if (!groups) return null;
   return groups === "add" ? { groups, group: item.group } : { groups };
+}
+
+// result: the ExecResult of `herdr-app do space.new`.
+export function madeSpace({ code, stdout, stderr }) {
+  let said = null;
+  try {
+    said = JSON.parse(stdout);
+  } catch {
+    // Without JSON the exit code and stderr say what happened.
+  }
+  if (typeof said?.space === "string") return { id: said.space };
+  if (typeof said?.error === "string") return { error: said.error };
+  if (code === 0) return { error: "herdr-app did not name the space it made" };
+  return { error: stderr.trim() || `herdr-app exited with code ${code}` };
 }
 
 export function ungroupLabel(group) {

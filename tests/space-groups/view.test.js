@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   isRail, pastSlop, halfOf, within, gitFolder, factsKey, repoName, detailParts, colorValue, statusKey,
   activeRowIndex, lineEdge, menuSize, MENU_WIDTH, dueIn, actionFor, readFolder, folderLabel, restoreTarget, isDraggedRow,
-  groupStatusKey, markInk, MARK_DARK, ungroupLabel, inkOn, blend,
+  groupStatusKey, markInk, MARK_DARK, ungroupLabel, inkOn, blend, editorSize, madeSpace,
 } from "../../mods/space-groups/view.js";
 import { readdirSync, readFileSync } from "node:fs";
 import { space } from "./fixtures.js";
@@ -224,6 +224,27 @@ test("the list menu's actions need no space", () => {
   assert.deepEqual(actionFor({ action: "pick-space" }), { run: ["space-groups.pick-space"] });
   assert.deepEqual(actionFor({ action: "pick-default" }), { run: ["space-groups.pick-default"] });
   assert.deepEqual(actionFor({ action: "new-group" }), { groups: "create" });
+});
+
+test("a group's actions name the group to the list", () => {
+  assert.deepEqual(actionFor({ action: "new-space-in", group: "g1" }), { run: ["space-groups.new-space-in:g1"] });
+  assert.deepEqual(actionFor({ action: "pick-space-in", group: "g1" }), { run: ["space-groups.pick-space-in:g1"] });
+});
+
+test("the group editor is as tall as its items need", () => {
+  const item = { action: "x", label: "X" };
+  assert.deepEqual(editorSize([]), { width: 236, height: 128 });
+  assert.deepEqual(editorSize([item]), { width: 236, height: 171 });
+  assert.deepEqual(editorSize([item, item]), { width: 236, height: 197 });
+});
+
+test("what herdr-app prints is the id of the space it made, or why it made none", () => {
+  const said = (stdout, code = 0, stderr = "") => madeSpace({ code, stdout, stderr });
+  assert.deepEqual(said('{"space":"sp1","tab":"tb1","terminal":"t1"}\n'), { id: "sp1" });
+  assert.deepEqual(said('{"error":"no such folder"}', 1), { error: "no such folder" });
+  assert.deepEqual(said("", 1, "the window is not open\n"), { error: "the window is not open" });
+  assert.deepEqual(said("", 1), { error: "herdr-app exited with code 1" });
+  assert.deepEqual(said("{}"), { error: "herdr-app did not name the space it made" });
 });
 
 test("a stored default folder is a path, or none", () => {

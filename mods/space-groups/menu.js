@@ -17,6 +17,16 @@ export function listMenu(folder, home) {
   ];
 }
 
+// machine: the computer the group is drawn under, null for this one. The default folder and the folder
+// picker are this computer's.
+export function groupMenu(group, machine, folder, home) {
+  const here = machine === null;
+  return [
+    { action: "new-space-in", label: "New space", group, ...(here && folder !== null ? { hint: folderLabel(folder, home) } : {}) },
+    ...(here ? [{ action: "pick-space-in", label: "New space in folder…", group }] : []),
+  ];
+}
+
 function otherGroups(block, row, groups) {
   const ids = [...new Set(block.entries.map((e) => e.group))].filter((id) => id !== null && id !== row.group);
   return ids.map((id) => groups.find((x) => x.id === id));
