@@ -7,7 +7,33 @@ export function reset(options) {
     window: { visible: true, active: true },
     shared: {},
     settings: { dark: true },
+    // Theme colors a test needs as real colors; any other is the placeholder `<name>`.
+    theme: {},
     windowJson: JSON.stringify({ bounds: [0, 0, 1512, 949] }),
+    spaces: [],
+    machines: [{ name: null, layout: "ready" }],
+    panes: [],
+    props: undefined,
+    // folder -> { toplevel, common, counts } as ExecResults; a folder not listed is not a repository.
+    git: {},
+    execs: [],
+    runs: [],
+    writes: [],
+    overlays: [],
+    closed: [],
+    notes: [],
+    // What the person does in the system's folder picker: a folder, null for Cancel, or a promise.
+    pickFolder: async () => null,
+    pickers: [],
+    waiting: [],
+    scrolled: [],
+    // Herdr applies a space.move as it is sent when true.
+    applyMoves: false,
+    // What focused() reports, and where the keyboard is: "list" once the mod takes it, else a pane.focus target.
+    focused: null,
+    keyboard: null,
+    // Set by a harness: Herdr re-renders mods when its live data or shared state changes.
+    changed: () => {},
   });
 }
 reset({});
@@ -17,12 +43,61 @@ export const layout = () => ({ theme: null });
 export const shared = (key) => host.shared[key];
 export const setShared = (key, value) => {
   host.shared[key] = value;
+  host.writes.push([key, value]);
+  host.changed();
 };
 export const checking = () => false;
 export const themes = () => [];
-export const run = () => {};
-export const notify = () => {};
+export const run = (name, args) => {
+  host.runs.push([name, args]);
+  if (name.startsWith("space-groups.")) for (const resolve of host.waiting.splice(0)) resolve(name.slice("space-groups.".length));
+  if (name === "pane.focus") host.keyboard = args;
+  if (name === "space.move" && host.applyMoves) {
+    const rest = host.spaces.filter((s) => s.id !== args.id);
+    rest.splice(args.index - 1, 0, host.spaces.find((s) => s.id === args.id));
+    host.spaces = rest;
+    host.changed();
+  }
+};
+export const notify = (note) => {
+  host.notes.push(note);
+  return `n${host.notes.length}`;
+};
+export const nextCommand = () => new Promise((resolve) => host.waiting.push(resolve));
+export const pickFolder = (options) => {
+  host.pickers.push(options);
+  return host.pickFolder();
+};
+export const home = () => "/home/me";
 export const settings = () => host.settings;
 export const window = () => host.window;
 export const readTextFile = async () => host.windowJson;
 export const appHome = () => "/herdr";
+export const spaces = () => host.spaces;
+export const machines = () => host.machines;
+export const panes = () => host.panes;
+export const focused = () => host.focused;
+export const props = () => host.props;
+export const theme = () => new Proxy({}, { get: (_t, key) => (typeof key === "string" ? host.theme[key] ?? `<${key}>` : undefined) });
+export const openOverlay = (spec) => {
+  host.overlays.push(spec);
+  return `o${host.overlays.length}`;
+};
+export const closeOverlay = (id) => {
+  host.closed.push(id);
+  return null;
+};
+
+const NOT_A_REPO = { code: 128, stdout: "", stderr: "fatal: not a git repository" };
+const MAIN_BRANCH = { code: 0, stdout: "main\n", stderr: "" };
+
+export const exec = async (command, args, options) => {
+  host.execs.push([command, args, options]);
+  const repo = host.git[options?.cwd];
+  const result = typeof repo === "string" || !repo ? repo
+    : args.includes("--show-toplevel") ? repo.toplevel : args.includes("--git-common-dir") ? repo.common
+    : args.includes("symbolic-ref") ? repo.branch ?? MAIN_BRANCH : repo.counts;
+  if (result === "unreachable") throw new Error("the machine cannot be reached");
+  if (result === "stuck") return new Promise(() => {});
+  return result ?? NOT_A_REPO;
+};
