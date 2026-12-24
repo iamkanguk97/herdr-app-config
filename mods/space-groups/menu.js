@@ -2,10 +2,20 @@
 
 import { parentsOf } from "./git.js";
 import { arrange, emptyGroups, locate } from "./order.js";
+import { folderLabel } from "./view.js";
 
 const SEP = { separator: true };
 
-export const LIST_MENU = [{ action: "new-space", label: "New space" }, { action: "new-group", label: "New group" }];
+// folder: the default one, or null. Without it Herdr picks where a new space starts.
+export function listMenu(folder, home) {
+  return [
+    { action: "new-space", label: "New space", ...(folder === null ? {} : { folder, hint: folderLabel(folder, home) }) },
+    { action: "pick-space", label: "New space in folder…" },
+    { action: "new-group", label: "New group" },
+    SEP,
+    { action: "pick-default", label: "Set default folder…" },
+  ];
+}
 
 function otherGroups(block, row, groups) {
   const ids = [...new Set(block.entries.map((e) => e.group))].filter((id) => id !== null && id !== row.group);

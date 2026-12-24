@@ -2,7 +2,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle, InputState, Input } from "gpui-base";
 import {
   spaces, machines, panes, theme, settings, shared, setShared, run, exec, checking, props, openOverlay, closeOverlay,
-  window, focused,
+  window, focused, home, nextCommand, notify, pickFolder,
 } from "herdr";
 import { GIT_ARGS, REJECTED, withCounts, withBranch, listed, settled } from "./git.js";
 import {
@@ -17,16 +17,17 @@ import { buildRows } from "./rows.js";
 import { dropAt, claimSeats, pinEmpty } from "./drop.js";
 import { FOLD_KEYS, readFolded, toggleFold, activeId, followActive, existingFolds } from "./fold.js";
 import { spaceColors } from "./colors.js";
-import { menuItems, LIST_MENU } from "./menu.js";
+import { menuItems, listMenu } from "./menu.js";
 import {
-  MENU_ITEM, MENU_SEPARATOR, MENU_PADDING, isRail, pastSlop, halfOf, within, gitFolder, factsKey, detailParts,
+  MENU_ITEM, MENU_SEPARATOR, MENU_PADDING, LIST_WIDTH, isRail, pastSlop, halfOf, within, gitFolder, factsKey, detailParts,
   colorValue, statusKey, groupStatusKey, markInk, inkOn, blend, activeRowIndex, lineEdge, menuSize, actionFor, dueIn, restoreTarget,
-  isDraggedRow, ungroupLabel,
+  isDraggedRow, ungroupLabel, readFolder,
 } from "./view.js";
 
 const MOD = "space-groups";
 const GROUPS_KEY = "space-groups.groups";
 const COLORS_KEY = "space.colors";
+const FOLDER_KEY = "space-groups.folder";
 const icon = (name) => `mods/${MOD}/icons/${name}.svg`;
 const MAX_GIT = 3;
 const GIT_TIMEOUT = 15000;
@@ -75,6 +76,29 @@ export default class SpaceGroups extends View {
     this.watch = null;
     this.scroll = ScrollHandle.new();
     this.keys = cx.focus_handle();
+    this.picking = false;
+    if (checking()) return;
+    cx.spawn(async (cx) => {
+      for (;;) this.command(await nextCommand(), cx);
+    });
+  }
+
+  command(name, cx) {
+    if (name === "pick-space") this.pick("Open", (folder) => run("space.new", { folder, machine: "" }), cx);
+    else if (name === "pick-default") this.pick("Set default", (folder) => setShared(FOLDER_KEY, folder), cx);
+  }
+
+  pick(prompt, use, cx) {
+    if (this.picking) return;
+    this.picking = true;
+    cx.spawn(async () => {
+      const folder = await pickFolder({ prompt }).catch((e) => {
+        notify({ title: "The folder picker did not open", body: e?.message ?? String(e), level: "error" });
+        return null;
+      });
+      this.picking = false;
+      if (folder !== null) use(folder);
+    });
   }
 
   render(cx) {
@@ -526,7 +550,8 @@ export default class SpaceGroups extends View {
   }
 
   openListMenu() {
-    openOverlay({ mod: MOD, kind: "popup", ...menuSize(LIST_MENU), props: { menu: "list", items: LIST_MENU } });
+    const items = listMenu(readFolder(shared(FOLDER_KEY)), home());
+    openOverlay({ mod: MOD, kind: "popup", ...menuSize(items, LIST_WIDTH), props: { menu: "list", items } });
   }
 
   openEditor(group) {
@@ -601,9 +626,11 @@ export default class SpaceGroups extends View {
       .children(items.map((item, i) => item.separator
         ? div().id(`sep:${i}`).h(MENU_SEPARATOR).flex_none().flex().items_center().px(4)
           .child(div().h(1).w_full().bg(t.border))
-        : h_flex().id(`item:${i}`).h(MENU_ITEM).flex_none().px(8).rounded(4).items_center()
+        : h_flex().id(`item:${i}`).h(MENU_ITEM).flex_none().px(8).gap(12).rounded(4).items_center().justify_between()
           .hover((s) => s.bg(t.hover))
           .child(div().min_w(0).truncate().child(item.label))
+          .when(item.hint !== undefined, (el) => el
+            .child(div().flex_shrink_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(item.hint)))
           .on_click(() => this.choose(item))));
   }
 

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { menuItems, LIST_MENU } from "../../mods/space-groups/menu.js";
+import { menuItems, listMenu } from "../../mods/space-groups/menu.js";
 import { buildRows } from "../../mods/space-groups/rows.js";
 import { space, list, main, linked, plain, plainFacts, g, READY } from "./fixtures.js";
 
@@ -109,6 +109,15 @@ test("no item makes a new group from a space", () => {
   assert.ok(!menuFor(spaces, [g("G", ["b"])], "space:a").some((x) => x.action === "new-group"));
 });
 
-test("the list menu: New space, then New group", () => {
-  assert.deepEqual(LIST_MENU, [{ action: "new-space", label: "New space" }, { action: "new-group", label: "New group" }]);
+test("the list menu: New space, in a folder to pick, New group, and the default folder", () => {
+  const rest = [
+    { action: "pick-space", label: "New space in folder…" },
+    { action: "new-group", label: "New group" },
+    SEP,
+    { action: "pick-default", label: "Set default folder…" },
+  ];
+  assert.deepEqual(listMenu(null, "/home/me"), [{ action: "new-space", label: "New space" }, ...rest]);
+  assert.deepEqual(listMenu("/home/me/dev", "/home/me"), [
+    { action: "new-space", label: "New space", folder: "/home/me/dev", hint: "~/dev" }, ...rest,
+  ]);
 });

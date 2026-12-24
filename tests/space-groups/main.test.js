@@ -5,8 +5,8 @@ import { host, reset } from "../fake/herdr.js";
 import { space, list } from "./fixtures.js";
 import { RETRY_AFTER } from "../../mods/space-groups/asking.js";
 import { BUDGET } from "../../mods/space-groups/order.js";
-import { LIST_MENU } from "../../mods/space-groups/menu.js";
-import { menuSize, MARK_DARK } from "../../mods/space-groups/view.js";
+import { listMenu } from "../../mods/space-groups/menu.js";
+import { menuSize, LIST_WIDTH, MARK_DARK } from "../../mods/space-groups/view.js";
 import { element } from "../fake/gpui-kit.js";
 
 const GROUPS = "space-groups.groups";
@@ -282,7 +282,9 @@ test("right-click on a space opens this mod's own menu as a popup with the row's
     ["Rename", "Add to \"Blog\"", "New worktree", "Open worktree", "Close"]);
 });
 
-const LIST_SPEC = { mod: "space-groups", kind: "popup", ...menuSize(LIST_MENU), props: { menu: "list", items: LIST_MENU } };
+const FOLDER = "space-groups.folder";
+const LIST_MENU = listMenu(null, "/home/me");
+const LIST_SPEC = { mod: "space-groups", kind: "popup", ...menuSize(LIST_MENU, LIST_WIDTH), props: { menu: "list", items: LIST_MENU } };
 
 test("a click on the header's + opens the list menu and does not run space.new, in the list and in the rail", async () => {
   scene(list("a"));
@@ -358,10 +360,81 @@ test("the list menu's New space runs space.new and closes the popup", async () =
   assert.deepEqual(host.overlays, []);
 });
 
+test("with a default folder the menu shows it beside New space, which opens there on this computer", async () => {
+  scene(list("a"));
+  host.shared[FOLDER] = "/home/me/dev";
+  const list_ = mount();
+  await list_.advance(50);
+  await list_.fire("add", "on_click", {});
+  const { items } = host.overlays[0].props;
+  assert.deepEqual(items, listMenu("/home/me/dev", "/home/me"));
+  const view = await popup({ menu: "list", items });
+  assert.deepEqual(texts(view.find("item:0")), ["New space", "~/dev"]);
+  await view.fire("item:0", "on_click", {});
+  assert.deepEqual(host.runs, [["space.new", { folder: "/home/me/dev", machine: "" }]]);
+});
+
+const command = async (view, name) => {
+  host.waiting.splice(0).forEach((resolve) => resolve(name));
+  await view.advance(10);
+};
+
+test("the popup hands picking to the list and closes, since closing it would drop what it waits for", async () => {
+  scene(list("a"));
+  const view = await popup({ menu: "list", items: LIST_MENU });
+  await view.fire("item:1", "on_click", {});
+  await view.fire("item:4", "on_click", {});
+  assert.deepEqual(host.runs, [["space-groups.pick-space", undefined], ["space-groups.pick-default", undefined]]);
+  assert.deepEqual(host.closed, ["o-self", "o-self"]);
+  assert.deepEqual(host.pickers, []);
+});
+
+test("New space in folder… opens a space in the folder picked, and nothing on Cancel", async () => {
+  scene(list("a"));
+  const view = mount();
+  await view.advance(50);
+  await command(view, "pick-space");
+  assert.equal(host.pickers.length, 1);
+  assert.deepEqual(host.runs, [], "cancelled");
+  host.pickFolder = async () => "/work/new";
+  await command(view, "pick-space");
+  assert.deepEqual(host.runs, [["space.new", { folder: "/work/new", machine: "" }]]);
+  assert.equal(host.shared[FOLDER], undefined, "the default is left alone");
+});
+
+test("Set default folder… stores the folder picked and opens no space; Cancel keeps the old one", async () => {
+  scene(list("a"));
+  const view = mount();
+  await view.advance(50);
+  host.pickFolder = async () => "/work/new";
+  await command(view, "pick-default");
+  assert.equal(host.shared[FOLDER], "/work/new");
+  host.pickFolder = async () => null;
+  await command(view, "pick-default");
+  assert.equal(host.shared[FOLDER], "/work/new");
+  assert.deepEqual(host.runs, []);
+});
+
+test("only one folder picker is open at a time, and one that fails says so and can be tried again", async () => {
+  scene(list("a"));
+  const view = mount();
+  await view.advance(50);
+  let fail;
+  host.pickFolder = () => new Promise((_resolve, reject) => { fail = reject; });
+  await command(view, "pick-space");
+  await command(view, "pick-default");
+  assert.equal(host.pickers.length, 1);
+  fail(new Error("no picker"));
+  await view.advance(10);
+  assert.deepEqual(host.notes.map((n) => [n.level, n.body]), [["error", "no picker"]]);
+  await command(view, "pick-space");
+  assert.equal(host.pickers.length, 2);
+});
+
 test("the list menu's New group stores an empty group and opens the group editor on it", async () => {
   scene(list("a"), [{ id: "G", name: "Work", color: "red", spaces: ["a"] }]);
   const view = await popup({ menu: "list", items: LIST_MENU });
-  await view.fire("item:1", "on_click", {});
+  await view.fire("item:2", "on_click", {});
   const [, made] = host.shared[GROUPS];
   assert.deepEqual(made, { id: made.id, name: "Group", color: "green", spaces: [] });
   assert.deepEqual(host.closed, ["o-self"]);

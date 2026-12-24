@@ -21,6 +21,11 @@ export function reset(options) {
     writes: [],
     overlays: [],
     closed: [],
+    notes: [],
+    // What the person does in the system's folder picker: a folder, null for Cancel, or a promise.
+    pickFolder: async () => null,
+    pickers: [],
+    waiting: [],
     scrolled: [],
     // Herdr applies a space.move as it is sent when true.
     applyMoves: false,
@@ -45,6 +50,7 @@ export const checking = () => false;
 export const themes = () => [];
 export const run = (name, args) => {
   host.runs.push([name, args]);
+  if (name.startsWith("space-groups.")) for (const resolve of host.waiting.splice(0)) resolve(name.slice("space-groups.".length));
   if (name === "pane.focus") host.keyboard = args;
   if (name === "space.move" && host.applyMoves) {
     const rest = host.spaces.filter((s) => s.id !== args.id);
@@ -53,7 +59,16 @@ export const run = (name, args) => {
     host.changed();
   }
 };
-export const notify = () => {};
+export const notify = (note) => {
+  host.notes.push(note);
+  return `n${host.notes.length}`;
+};
+export const nextCommand = () => new Promise((resolve) => host.waiting.push(resolve));
+export const pickFolder = (options) => {
+  host.pickers.push(options);
+  return host.pickFolder();
+};
+export const home = () => "/home/me";
 export const settings = () => host.settings;
 export const window = () => host.window;
 export const readTextFile = async () => host.windowJson;

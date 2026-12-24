@@ -5,6 +5,7 @@ import { ANSI_SQUARES } from "./colors.js";
 export const RAIL_BELOW = 160;
 export const DRAG_SLOP = 4;
 export const MENU_WIDTH = 200;
+export const LIST_WIDTH = 240;
 export const MENU_ITEM = 26;
 export const MENU_SEPARATOR = 9;
 export const MENU_PADDING = 4;
@@ -131,9 +132,20 @@ export function lineEdge(line, i, count) {
   return line.row === count && i === count - 1 ? "bottom" : null;
 }
 
-export function menuSize(items) {
+export function menuSize(items, width = MENU_WIDTH) {
   const body = items.reduce((h, it) => h + (it.separator ? MENU_SEPARATOR : MENU_ITEM), 0);
-  return { width: MENU_WIDTH, height: body + 2 * MENU_PADDING };
+  return { width, height: body + 2 * MENU_PADDING };
+}
+
+export function readFolder(value) {
+  return typeof value === "string" && value !== "" ? value : null;
+}
+
+const FOLDER_CHARS = 20;
+
+export function folderLabel(folder, home) {
+  const label = folder === home ? "~" : folder.startsWith(`${home}/`) ? `~${folder.slice(home.length)}` : folder;
+  return label.length <= FOLDER_CHARS ? label : `…/${label.slice(label.lastIndexOf("/") + 1)}`;
 }
 
 // Sizes of the shipped worktree dialog per action, as Herdr's own menus open it.
@@ -143,7 +155,9 @@ const GROUP_ACTIONS = { "new-group": "create", "add-to-group": "add", "remove-fr
 
 // id: the space of a space menu; the list menu's items need none.
 export function actionFor(item, id) {
-  if (item.action === "new-space") return { run: ["space.new"] };
+  if (item.action === "new-space") return { run: item.folder ? ["space.new", { folder: item.folder, machine: "" }] : ["space.new"] };
+  // Closing a popup drops what it waits for, so the list opens the folder picker, not the popup.
+  if (item.action === "pick-space" || item.action === "pick-default") return { run: [`space-groups.${item.action}`] };
   if (item.action === "rename") return { run: ["space.rename", { id }] };
   if (item.action === "close") return { run: ["space.close", { id }] };
   const worktree = WORKTREE_ACTIONS[item.action];

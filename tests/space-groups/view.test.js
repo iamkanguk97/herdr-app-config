@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   isRail, pastSlop, halfOf, within, gitFolder, factsKey, repoName, detailParts, colorValue, statusKey,
-  activeRowIndex, lineEdge, menuSize, MENU_WIDTH, dueIn, actionFor, restoreTarget, isDraggedRow,
+  activeRowIndex, lineEdge, menuSize, MENU_WIDTH, dueIn, actionFor, readFolder, folderLabel, restoreTarget, isDraggedRow,
   groupStatusKey, markInk, MARK_DARK, ungroupLabel, inkOn, blend,
 } from "../../mods/space-groups/view.js";
 import { readdirSync, readFileSync } from "node:fs";
@@ -190,6 +190,7 @@ test("a menu is as tall as its items and separators", () => {
   const sep = { separator: true };
   const one = menuSize([item]).height;
   assert.equal(menuSize([item]).width, MENU_WIDTH);
+  assert.equal(menuSize([item], 240).width, 240);
   assert.ok(menuSize([item, item]).height > one);
   assert.ok(menuSize([item, sep]).height > one);
   assert.ok(menuSize([item, sep]).height < menuSize([item, item]).height);
@@ -217,9 +218,25 @@ test("each menu action becomes its command, the worktree dialog, or a group chan
   assert.equal(actionFor({ action: "nonsense" }, "s1"), null);
 });
 
-test("the list menu's actions need no space: New space runs space.new, New group makes a group", () => {
+test("the list menu's actions need no space", () => {
   assert.deepEqual(actionFor({ action: "new-space" }), { run: ["space.new"] });
+  assert.deepEqual(actionFor({ action: "new-space", folder: "/w" }), { run: ["space.new", { folder: "/w", machine: "" }] });
+  assert.deepEqual(actionFor({ action: "pick-space" }), { run: ["space-groups.pick-space"] });
+  assert.deepEqual(actionFor({ action: "pick-default" }), { run: ["space-groups.pick-default"] });
   assert.deepEqual(actionFor({ action: "new-group" }), { groups: "create" });
+});
+
+test("a stored default folder is a path, or none", () => {
+  assert.equal(readFolder("/home/me/dev"), "/home/me/dev");
+  for (const value of [undefined, null, "", 3, {}, ["/a"]]) assert.equal(readFolder(value), null);
+});
+
+test("a folder is shown from the home directory, and a long one by its last part", () => {
+  assert.equal(folderLabel("/home/me", "/home/me"), "~");
+  assert.equal(folderLabel("/home/me/dev", "/home/me"), "~/dev");
+  assert.equal(folderLabel("/home/mean/dev", "/home/me"), "/home/mean/dev");
+  assert.equal(folderLabel("/home/me/workspace/client/app", "/home/me"), "…/app");
+  assert.equal(folderLabel("/", "/home/me"), "/");
 });
 
 test("the group editor's last row deletes a group that stores no space, and ungroups the rest", () => {
