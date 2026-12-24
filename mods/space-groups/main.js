@@ -65,6 +65,7 @@ export default class SpaceGroups extends View {
       groups: readFolded(localStorage.getItem(FOLD_KEYS.groups)),
       machines: readFolded(localStorage.getItem(FOLD_KEYS.machines)),
     };
+    this.opened = new Set();
     this.previous = undefined;
     this.scrolledTo = undefined;
     this.width = null;
@@ -191,6 +192,12 @@ export default class SpaceGroups extends View {
   toggle(kind, key, cx) {
     const now = { groups: readGroups(shared(GROUPS_KEY)), spaces: spaces(), machines: machines() };
     this.setFolded(this.keptFolds({ ...this.folded, [kind]: toggleFold(this.folded[kind], key) }, now));
+    cx.notify();
+  }
+
+  // An empty group has nothing to fold, so only its arrow turns.
+  turn(group, cx) {
+    if (!this.opened.delete(group)) this.opened.add(group);
     cx.notify();
   }
 
@@ -363,7 +370,7 @@ export default class SpaceGroups extends View {
     const quiet = blend(ink, fill, 0.3);
     const hovered = blend(fill, ink, 0.12);
     const dot = row.folded ? groupStatusKey(row.status) : null;
-    const closed = row.folded || row.empty;
+    const closed = row.empty ? !this.opened.has(row.group) : row.folded;
     // The border is always there, in the fill's color unless the group holds the active space,
     // so the row's content does not shift when it shows.
     return h_flex().id(`row:${row.key}`).relative().h(GROUP_H).flex_none().mx(8).my(GROUP_GAP).pl(4).pr(6).gap(6).items_center()
@@ -375,7 +382,7 @@ export default class SpaceGroups extends View {
       .child(div().flex_1().min_w(0))
       .when(closed, (el) => el.child(div().flex_none().text_color(quiet).child(String(row.count))))
       .when(dot !== null, (el) => el.child(statusDisc(t, dot)))
-      .when(!row.empty, (el) => el.on_click((_e, cx) => this.click(row.key, () => this.toggle("groups", row.group, cx))))
+      .on_click((_e, cx) => this.click(row.key, () => (row.empty ? this.turn(row.group, cx) : this.toggle("groups", row.group, cx))))
       .on_mouse_down("left", (e, cx) => this.press(row, e, cx))
       .on_mouse_down("right", own(() => this.openEditor(row.group)));
   }

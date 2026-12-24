@@ -371,18 +371,42 @@ test("the list menu's New group stores an empty group and opens the group editor
   assert.deepEqual(texts(editor.find("ungroup")), ["Delete group"], "the editor found the new group");
 });
 
-test("an empty group is a row at the end with its count 0: a click does nothing, and it can be picked up to drag", async () => {
+test("an empty group is a row at the end with its count 0, and it can be picked up to drag", async () => {
   scene(list(space("a", { active: true }), "b"), [{ id: "E", name: "Later", color: "cyan", spaces: [] }]);
   const view = mount();
   await view.advance(50);
   assert.deepEqual(rowIds(view), ["row:space:a", "row:space:b", "row:group:E"]);
   const row = view.find("row:group:E");
   assert.deepEqual(texts(row), ["Later", "0"]);
-  assert.ok(!row.calls.some(([k]) => k === "on_click"));
   assert.ok(row.calls.some(([k, b]) => k === "on_mouse_down" && b === "left"));
   assert.equal(arg(row, "bg"), "<ansi6>");
   assert.equal(arg(row, "border_color"), "<ansi6>", "never marked as holding the active space");
   assert.ok(row.kids.some((kid) => kid.kind === "svg" && kid.src.endsWith("/chevron-right.svg")));
+});
+
+const chevron = (view, key) => view.find(`row:${key}`).kids.find((kid) => kid.kind === "svg").src.split("/").at(-1);
+
+test("a click on an empty group turns its arrow down, and the next one back, with nothing else changed", async () => {
+  scene(list("a", "b"), [{ id: "E", name: "Later", color: "cyan", spaces: [] }, { id: "F", name: "Other", color: "red", spaces: [] }]);
+  const view = mount();
+  await view.advance(50);
+  const before = { rows: rowIds(view), writes: host.writes.length, runs: host.runs.length };
+  await view.fire("row:group:E", "on_click", {});
+  assert.equal(chevron(view, "group:E"), "chevron-down.svg");
+  assert.deepEqual(texts(view.find("row:group:E")), ["Later"], "an open group shows no count, as any other");
+  assert.equal(chevron(view, "group:F"), "chevron-right.svg", "the other one is left alone");
+  await view.fire("row:group:E", "on_click", {});
+  assert.equal(chevron(view, "group:E"), "chevron-right.svg");
+  assert.deepEqual({ rows: rowIds(view), writes: host.writes.length, runs: host.runs.length }, before);
+});
+
+test("the click that ends a drag of an empty group does not turn its arrow", async () => {
+  scene(list("a", "b"), [{ id: "E", name: "E", color: "red", spaces: [] }]);
+  const view = mount();
+  await view.advance(50);
+  await dragOnto(view, "group:E", "space:a", "upper");
+  await view.fire("row:group:E", "on_click", {});
+  assert.equal(chevron(view, "group:E"), "chevron-right.svg");
 });
 
 test("in the rail an empty group is a bar with its name: a click does nothing, a right-click opens its editor", async () => {
