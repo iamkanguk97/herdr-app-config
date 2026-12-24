@@ -421,8 +421,9 @@ test("in the rail an empty group is a bar with its name: a click does nothing, a
   assert.deepEqual(host.overlays.map((o) => o.props), [{ menu: "group", group: "E" }]);
 });
 
-test("a space dropped on an empty group joins it where it is, with no space.move, and the line under the row while over it", async () => {
+test("a space dropped on an empty group comes to it, and the line is under the row while over it", async () => {
   scene(list("a", "b", "c"), [{ id: "E", name: "E", color: "red", spaces: [] }]);
+  host.applyMoves = true;
   const view = mount();
   await view.advance(50);
   await dragOnto(view, "space:a", "group:E", "upper", null);
@@ -431,8 +432,8 @@ test("a space dropped on an empty group joins it where it is, with no space.move
   await view.fire("rows", "on_window_mouse_up", "left", { position: { x: 40, y: 10 }, local_position: { x: 40, y: 10 }, bounds: ROWS_BOX });
   await view.advance(2000);
   assert.deepEqual(host.shared[GROUPS], [{ id: "E", name: "E", color: "red", spaces: ["a"] }]);
-  assert.deepEqual(rowIds(view), ["row:group:E", "row:space:a", "row:space:b", "row:space:c"]);
-  assert.deepEqual(moves(), []);
+  assert.deepEqual(rowIds(view), ["row:space:b", "row:space:c", "row:group:E", "row:space:a"]);
+  assert.deepEqual(moves(), [["space.move", { id: "a", index: 3 }]]);
 });
 
 test("while another machine is loading, its group is neither drawn nor offered, and is back as it was once it is ready", async () => {
@@ -715,7 +716,7 @@ test("a grouped worktree that becomes a child of a newly opened main checkout ke
   await view.advance(2000);
   assert.deepEqual(host.spaces.map((s) => s.id), ["x", "M", "L"]);
   assert.deepEqual(rowIds(view), ["row:space:x", "row:space:M", "row:space:L", "row:group:G"], "a group with no top-level member is an empty group");
-  assert.deepEqual(host.shared[GROUPS], [client]);
+  assert.deepEqual(host.shared[GROUPS], [{ ...client, place: { before: null, after: "M" } }]);
   host.spaces = list("x", "L");
   host.changed();
   await view.advance(2000);
@@ -871,4 +872,47 @@ test("a space that joins such a group from its menu, or in another window, is br
   assert.deepEqual(host.shared[GROUPS], [{ id: "E", name: "E", color: "red", spaces: ["c"] }]);
   assert.deepEqual(moves(), [["space.move", { id: "c", index: 1 }]]);
   assert.deepEqual(rowIds(view), ["row:group:E", "row:space:c", "row:space:a", "row:space:b"]);
+});
+
+const newSpace = (id) => {
+  host.spaces = list(...host.spaces, id);
+  host.changed();
+};
+
+test("a new space is drawn last, below an empty group, from its first frame on", async () => {
+  scene(list("a", "b"), [{ id: "G", name: "G", color: "red", spaces: ["a", "b"] }, { id: "E", name: "E", color: "yellow", spaces: [] }]);
+  const view = mount();
+  await view.advance(50);
+  const git = host.git;
+  host.git = { ...git, "/work/new": "stuck" };
+  newSpace("new");
+  view.render();
+  const want = ["row:group:G", "row:space:a", "row:space:b", "row:group:E", "row:space:new"];
+  assert.deepEqual(rowIds(view), want, "before git has answered for it");
+  await view.advance(2000);
+  assert.deepEqual(rowIds(view), want);
+  assert.deepEqual(moves(), []);
+});
+
+test("an empty group stays above a newer space when the space above the group closes", async () => {
+  scene(list("a", "b"), [{ id: "E", name: "E", color: "yellow", spaces: [] }]);
+  const view = mount();
+  await view.advance(50);
+  newSpace("new");
+  await view.advance(50);
+  host.spaces = list("a", "new");
+  host.changed();
+  await view.advance(50);
+  assert.deepEqual(rowIds(view), ["row:space:a", "row:group:E", "row:space:new"]);
+});
+
+test("a group dragged across an empty one leaves the empty one next to the space it was next to", async () => {
+  scene(list("b", "x", "y", "z"), [{ id: "G", name: "G", color: "red", spaces: ["x", "y", "z"] }, { id: "E", name: "E", color: "yellow", spaces: [], place: { before: null, after: "b" } }]);
+  host.applyMoves = true;
+  const view = mount();
+  await view.advance(50);
+  assert.deepEqual(rowIds(view), ["row:space:b", "row:group:E", "row:group:G", "row:space:x", "row:space:y", "row:space:z"]);
+  await dragOnto(view, "group:G", "space:b", "upper");
+  await view.advance(2000);
+  assert.deepEqual(rowIds(view), ["row:group:G", "row:space:x", "row:space:y", "row:space:z", "row:space:b", "row:group:E"]);
 });

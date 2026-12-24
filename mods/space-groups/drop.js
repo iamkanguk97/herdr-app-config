@@ -165,3 +165,61 @@ export function claimSeats({ spaces, groups, facts, machines }) {
   }
   return { order: drawnOrder(blocks), groups: next };
 }
+
+const samePlace = (a, b) => a?.before === b?.before && a?.after === b?.after;
+
+// The place between units that has the most of the spaces remembered above it above, and of those below
+// it below. One neighbour that closed, joined another group or is new does not decide it.
+function cutBetween(entries, { above, below }) {
+  let score = entries.filter((e) => below.includes(e.id)).length;
+  let best = { at: 0, score };
+  entries.forEach((e, j) => {
+    score += above.includes(e.id) ? 1 : below.includes(e.id) ? -1 : 0;
+    const inside = e.group !== null && entries[j + 1]?.group === e.group;
+    if (!inside && score > best.score) best = { at: j + 1, score };
+  });
+  return best.at;
+}
+
+// The entry a place is told by, and the group it is in: when either changes, the place says something else.
+function neighbour(entries, place) {
+  const near = (id) => entries.find((e) => id !== null && (e.id === id || e.children.includes(id)));
+  const e = place ? near(place.before) ?? near(place.after) : null;
+  return e ? JSON.stringify([e.id, e.group]) : null;
+}
+
+// Herdr puts a new space last, so every empty group stores a place: without one it is drawn at the end,
+// below the new space. A place names a neighbour, and a neighbour can close or change group, so what was
+// above and below each group is remembered (`last`) and the group then stays there. A place stored since
+// was chosen by someone and wins. Not done while another machine has spaces: the end of the list, where
+// such a group is drawn, is then outside this computer's block.
+export function pinEmpty({ spaces, groups, facts, machines, last }) {
+  const parents = parentsOf(spaces, facts);
+  const blocks = arrange(spaces, groups, parents);
+  if (blocks.length !== 1 || blocks[0].machine !== null) return { groups, last: null };
+  const { entries } = blocks[0];
+  const empty = emptyGroups(spaces, groups, parents, machines);
+  const seated = placesIn(seatEmpty(blocks, empty)).map((p) => empty.find((x) => x.id === p.id));
+  const seatAt = (x) => (x.place ? seatOf(blocks, x.place)?.at : undefined);
+  const drawn = [...seated, ...empty.filter((x) => !seated.includes(x))];
+  const lost = drawn.filter((x) => {
+    const was = last?.[x.id];
+    return was && samePlace(was.place, x.place) && was.near !== neighbour(entries, x.place);
+  });
+  // A group that lost its neighbour is drawn elsewhere for now, so the order among the groups is the remembered one.
+  const rank = (x) => last[x.id]?.rank ?? empty.length;
+  if (lost.length > 0) drawn.sort((a, b) => rank(a) - rank(b));
+  const cuts = drawn.map((x) => {
+    const at = lost.includes(x) ? cutBetween(entries, last[x.id]) : seatAt(x) ?? entries.length;
+    const place = seatAt(x) === at ? x.place
+      : at > 0 ? { before: null, after: entries[at - 1].id } : { before: entries[0].id, after: null };
+    return { id: x.id, at, place };
+  }).sort((a, b) => a.at - b.at);
+  const ids = entries.map((e) => e.id);
+  return {
+    groups: placeGroups(groups, cuts.map(({ id, place }) => ({ id, ...place }))),
+    last: Object.fromEntries(cuts.map(({ id, at, place }, rank) => [
+      id, { place, near: neighbour(entries, place), above: ids.slice(0, at), below: ids.slice(at), rank },
+    ])),
+  };
+}

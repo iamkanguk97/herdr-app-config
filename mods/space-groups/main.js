@@ -14,7 +14,7 @@ import {
 } from "./groups.js";
 import { SYNC_START, syncMoves, inOrder } from "./order.js";
 import { buildRows } from "./rows.js";
-import { dropAt, claimSeats } from "./drop.js";
+import { dropAt, claimSeats, pinEmpty } from "./drop.js";
 import { FOLD_KEYS, readFolded, toggleFold, activeId, followActive, existingFolds } from "./fold.js";
 import { spaceColors } from "./colors.js";
 import { menuItems, LIST_MENU } from "./menu.js";
@@ -57,6 +57,7 @@ export default class SpaceGroups extends View {
     this.retryAt = null;
     this.retryTask = null;
     this.sync = SYNC_START;
+    this.seats = null;
     this.dueAt = null;
     this.dueTask = null;
     this.soon = null;
@@ -130,12 +131,18 @@ export default class SpaceGroups extends View {
     if (colors.changed) setShared(COLORS_KEY, colors.colors);
     const stored = readGroups(shared(GROUPS_KEY));
     let groups = pruneGroups(stored, all, ms);
-    const claim = settled(all, ms, this.facts)
+    const known = settled(all, ms, this.facts);
+    const claim = known
       ? claimSeats({ spaces: inOrder(all, this.sync.pending), groups, facts: this.facts, machines: ms })
       : null;
     if (claim) {
       groups = claim.groups;
       this.sync = { ...this.sync, pending: claim.order, sent: null };
+    }
+    if (known) {
+      const pinned = pinEmpty({ spaces: inOrder(all, this.sync.pending), groups, facts: this.facts, machines: ms, last: this.seats });
+      groups = pinned.groups;
+      this.seats = pinned.last;
     }
     if (groups !== stored) setShared(GROUPS_KEY, groups);
 

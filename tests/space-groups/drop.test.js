@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dropAt, claimSeats } from "../../mods/space-groups/drop.js";
+import { dropAt, claimSeats, pinEmpty } from "../../mods/space-groups/drop.js";
 import { buildRows } from "../../mods/space-groups/rows.js";
 import { arrange, drawnOrder, inOrder, emptyGroups, seatEmpty } from "../../mods/space-groups/order.js";
 import { parentsOf } from "../../mods/space-groups/git.js";
@@ -245,6 +245,102 @@ test("another seat next to a space that leaves for its group's place stays where
   const joining = scene(spaces, [placed(F(), "s", "a"), placed(E(), "c", "b")]);
   assert.deepEqual(joining.rows.map((r) => r.key), ["space:a", "group:F", "space:s", "space:b", "group:E", "space:c"]);
   assert.deepEqual(joining.drop("space:s", "group:E", "upper").groups, [placed(F(), "b", "a"), placed(g("E", ["s"], "green"), "c", "b")]);
+});
+
+const pin = (spaces, groups, last = null, facts = plainFacts(spaces)) => pinEmpty({ spaces, groups, facts, machines: READY, last });
+const keys = (spaces, groups, facts = plainFacts(spaces)) => scene(spaces, groups, { facts }).rows.map((r) => r.key.split(":")[1]);
+
+test("an empty group nobody put anywhere gets the place it is drawn at, the end, so a new space is drawn below it", () => {
+  const groups = [g("G", ["a", "b"]), E(), F()];
+  const out = pin(list("a", "b"), groups);
+  assert.deepEqual(out.groups, [g("G", ["a", "b"]), placed(E(), null, "b"), placed(F(), null, "b")]);
+  assert.deepEqual(keys(list("a", "b", "new"), out.groups), ["G", "a", "b", "E", "F", "new"]);
+  assert.equal(pin(list("a", "b"), out.groups, out.last).groups, out.groups, "nothing more to store");
+  assert.equal(pin(list("a", "b", "new"), out.groups, out.last).groups, out.groups);
+});
+
+test("groups pinned at the end keep the order they were drawn in, whatever order they are stored in", () => {
+  const groups = [E(), placed(F(), null, "b")];
+  const spaces = list("a", "b");
+  assert.deepEqual(keys(spaces, groups), ["a", "b", "F", "E"]);
+  assert.deepEqual(keys(spaces, pin(spaces, groups).groups), ["a", "b", "F", "E"]);
+});
+
+test("a place someone chose is kept as it is, and one whose spaces are gone becomes the end", () => {
+  const spaces = list("a", "b");
+  const chosen = [placed(E(), "b", "a")];
+  assert.equal(pin(spaces, chosen).groups, chosen);
+  assert.deepEqual(pin(spaces, [placed(E(), "gone", null)]).groups, [placed(E(), null, "b")]);
+});
+
+test("an empty group stays between the same spaces when its neighbours close, join a group or leave one", () => {
+  const spaces = list("a", "b", "c", "new");
+  const groups = [g("G", ["a"]), placed(E(), null, "c")];
+  const { last } = pin(spaces, groups);
+  const after = (nextSpaces, nextGroups) => keys(nextSpaces, pin(nextSpaces, nextGroups, last).groups);
+  assert.deepEqual(after(list("a", "b", "new"), groups), ["G", "a", "b", "E", "new"], "the one above closed");
+  assert.deepEqual(after(spaces, [g("G", ["a", "c"]), groups[1]]), ["G", "a", "c", "b", "E", "new"], "the one above joined a group further up");
+  assert.deepEqual(after(spaces, [groups[1]]), ["a", "b", "c", "E", "new"], "a group above was ungrouped");
+  assert.deepEqual(after(list("new"), [groups[1]]), ["E", "new"], "all above closed");
+  const top = [placed(E(), "a", null)];
+  const first = pin(list("a", "b"), top);
+  assert.deepEqual(keys(list("b"), pin(list("b"), top, first.last).groups), ["E", "b"], "the one below closed, with none above");
+});
+
+test("a group is never kept inside another one", () => {
+  const spaces = list("a", "b", "c");
+  const groups = [placed(E(), "b", "a")];
+  const { last } = pin(spaces, groups);
+  const joined = [g("G", ["a", "b"]), ...groups];
+  assert.deepEqual(keys(spaces, pin(spaces, joined, last).groups), ["E", "G", "a", "b", "c"]);
+});
+
+test("a place stored since the last look, by a drag here or in another window, wins over what was remembered", () => {
+  const spaces = list("a", "b", "c");
+  const { last } = pin(spaces, [placed(E(), null, "c")]);
+  const dragged = [placed(E(), "b", "a")];
+  assert.equal(pin(spaces, dragged, last).groups, dragged);
+});
+
+test("a new worktree space moves no empty group", () => {
+  const spaces = list("app", "x", "feat");
+  const facts = { ...plainFacts(spaces), app: main("/r/.git"), feat: linked("/r/.git") };
+  const before = pin(list("app", "x"), [E()], null, { ...facts });
+  const out = pin(spaces, before.groups, before.last, facts);
+  assert.equal(out.groups, before.groups);
+  assert.deepEqual(keys(spaces, out.groups, facts), ["app", "feat", "x", "E"]);
+});
+
+test("random scenes: pinning moves nothing on screen, settles at once, and a new space is drawn last", () => {
+  const r = seeded(11);
+  for (let round = 0; round < 300; round++) {
+    const n = 1 + Math.floor(r() * 7);
+    const spaces = list(...Array.from({ length: n }, (_, i) => `s${i}`));
+    const anchor = () => (r() < 0.4 ? null : spaces[Math.floor(r() * n)].id);
+    const of = Object.fromEntries(spaces.map((s) => [s.id, [null, "G0", "G1"][Math.floor(r() * 3)]]));
+    const groups = [
+      ...["G0", "G1"].map((id) => g(id, spaces.filter((s) => of[s.id] === id).map((s) => s.id))),
+      ...Array.from({ length: Math.floor(r() * 4) }, (_, i) => (r() < 0.5 ? g(`E${i}`, []) : placed(g(`E${i}`, []), anchor(), anchor()))),
+    ];
+    const out = pin(spaces, groups);
+    assert.deepEqual(keys(spaces, out.groups), keys(spaces, groups), `round ${round}`);
+    assert.equal(pin(spaces, out.groups, out.last).groups, out.groups, `round ${round}: settled`);
+    const more = list(...spaces, "new");
+    const later = pin(more, out.groups, out.last).groups;
+    assert.deepEqual(keys(more, later), [...keys(spaces, groups), "new"], `round ${round}: last`);
+    if (n === 1) continue;
+    const gone = `s${n - 1}`;
+    const left = list(...spaces.slice(0, -1), "new");
+    const kept = out.groups.map((x) => ({ ...x, spaces: x.spaces.filter((id) => id !== gone) }));
+    const emptied = kept.filter((x, i) => x.spaces.length < out.groups[i].spaces.length && x.spaces.length === 0).map((x) => x.id);
+    const others = (ids) => ids.filter((id) => id !== gone && !emptied.includes(id));
+    assert.deepEqual(others(keys(left, pin(left, kept, out.last).groups)), [...others(keys(spaces, groups)), "new"], `round ${round}: one closed`);
+  }
+});
+
+test("with spaces of another machine listed, empty groups stay at the end of everything, with no place", () => {
+  const groups = [E()];
+  assert.equal(pin(list("a", space("v", { machine: "vps" })), groups).groups, groups);
 });
 
 test("while a machine is not ready, a group storing an id that is not listed takes no drop; one storing no id still does", () => {
