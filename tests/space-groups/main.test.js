@@ -124,16 +124,15 @@ test("a line leads from a main checkout's status to each of its worktrees, and o
   assert.ok(end < arg(view.find("row:space:c"), "pl"), "it stops short of the worktree's own icon");
 });
 
-test("a member's status lines up with its group's name, and a worktree sits further in", async () => {
+test("a member's status is as far from the group's line as from its name, and a worktree sits further in", async () => {
   scene(list("a", "b", "w"), [{ id: "G", name: "Work", color: "blue", spaces: ["b"] }]);
   repo("/work/b");
   repo("/work/w", "/work/b/.git");
   const view = mount();
   await view.advance(100);
   const left = (id) => arg(view.find(id), "pl");
-  const group = view.find("row:group:G");
-  const chevron = below(group).find((el) => el.kind === "svg");
-  assert.equal(left("row:space:b"), arg(group, "border") + arg(group, "pl") + arg(chevron, "size") + arg(group, "gap"));
+  const line = view.find("line:space:b");
+  assert.equal(left("row:space:b") - (arg(line, "left") + arg(line, "w")), arg(view.find("row:space:b"), "gap"));
   assert.ok(left("row:space:a") < left("row:space:b"));
   assert.ok(left("row:space:b") < left("row:space:w"));
 });
@@ -576,7 +575,7 @@ test("a space dropped on an empty group comes to it, and the line is under the r
   await view.advance(50);
   await dragOnto(view, "space:a", "group:E", "upper", null);
   const line = view.find("drop:group:E");
-  assert.ok(line.calls.some(([k]) => k === "bottom") && line.calls.some(([k, v]) => k === "left" && v === 24));
+  assert.ok(line.calls.some(([k]) => k === "bottom") && line.calls.some(([k, v]) => k === "left" && v === 12));
   await view.fire("rows", "on_window_mouse_up", "left", { position: { x: 40, y: 10 }, local_position: { x: 40, y: 10 }, bounds: ROWS_BOX });
   await view.advance(2000);
   assert.deepEqual(host.shared[GROUPS], [{ id: "E", name: "E", color: "red", spaces: ["a"] }]);

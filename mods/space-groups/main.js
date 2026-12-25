@@ -37,8 +37,8 @@ const ROW_H = 30;
 const GROUP_H = 28;
 // Above and below a group row, so filled rows next to each other stay apart.
 const GROUP_GAP = 2;
-// Puts a member's status under the group's name, past the group row's border and arrow.
-const INSET = 16;
+// Puts a member's status as far from the group's line as its name is from the status.
+const INSET = 4;
 const STATUS_SIZE = 14;
 // Leaves room for the line from the main checkout before a worktree's own status.
 const CHILD_INSET = 20;
