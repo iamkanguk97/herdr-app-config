@@ -31,6 +31,7 @@ In the `seasons-lab` layout the `space-groups` mod draws the Spaces list in plac
 - **Make a new space in a group**: right-click the group's row and choose `New space` or `New space in folder…`. The new space is the last one in the group, and a folded group unfolds.
 - **Fold**: click the group's row, and click again to unfold. A folded group shows how many spaces it holds, and a dot if an agent inside is working, has finished or is waiting for you.
 - **Reorder**: drag a space or a group. Esc cancels the drag.
+- **Status icons**: the icon before a space's name shows what its agents are doing. A gear is working, a speech bubble with a question mark is waiting for you, a check badge finished while you were not looking, and Zz is idle. `>_` means a terminal with no agent. With several agents, only the most urgent status shows.
 - **Git worktrees**: a space opened in a worktree is indented under the space of its main checkout, while that one is open.
 - **Branches**: beside each space are its branch and how many commits it is ahead of or behind the remote (↑↓). `main` and `master` are not named.
 

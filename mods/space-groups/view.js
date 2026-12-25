@@ -11,9 +11,6 @@ export const MENU_SEPARATOR = 9;
 export const MENU_PADDING = 4;
 // The person's default branch says nothing worth the room, as in the built-in view.
 const QUIET_BRANCHES = ["main", "master"];
-// The built-in view marks no space for working (the Agents view shows that); a folded group,
-// which hides its rows, shows working too.
-const DOT_STATUSES = ["blocked", "done"];
 const GROUP_DOT_STATUSES = ["blocked", "done", "working"];
 export const MARK_DARK = "#1f2329";
 
@@ -71,10 +68,6 @@ export function colorValue(value, theme) {
   if (typeof value !== "string") return null;
   if (/^ansi\d{1,2}$/.test(value)) return ANSI_SQUARES[value] ?? theme[value] ?? null;
   return /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(value) ? value : null;
-}
-
-export function statusKey(status) {
-  return DOT_STATUSES.includes(status) ? status : null;
 }
 
 export function groupStatusKey(status) {

@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { mount, ids } from "../fake/space-groups.js";
 import { host, reset } from "../fake/herdr.js";
 import { space, list } from "./fixtures.js";
@@ -62,6 +63,79 @@ test("mounted with a handful of spaces it draws each, with its group and its wor
   await view.advance(100);
   assert.deepEqual(rowIds(view), ["row:space:a", "row:space:d", "row:group:G", "row:space:b", "row:space:c", "row:space:e"]);
   assert.ok(view.find("line:space:b"), "a member carries the group's line");
+});
+
+test("a space row starts with its name, and only the rail, which shows no names, draws the letter mark", async () => {
+  scene(list(space("a", { name: "alpha" }), space("b", { name: "beta" }), space("w", { name: "tree" })), [{ id: "G", name: "Work", color: "blue", spaces: ["b"] }]);
+  repo("/work/a");
+  repo("/work/w", "/work/a/.git");
+  const view = mount();
+  await view.advance(100);
+  assert.deepEqual(texts(view.find("row:space:a")), ["alpha"]);
+  assert.deepEqual(texts(view.find("row:space:b")), ["beta"]);
+  await view.fire("space-groups", "on_size_change", { width: 120, height: 600 });
+  assert.deepEqual(texts(view.find("row:space:a")), ["A"]);
+  assert.deepEqual(texts(view.find("row:space:b")), ["B"]);
+});
+
+test("a space row starts with its agents' status: gray at rest, in the status color otherwise, and only work turns", async () => {
+  scene(list(
+    space("a", { status: "idle" }), space("w", { status: "blocked" }), space("b", { status: "working" }), space("c", { status: "done" }), "e",
+  ), [{ id: "G", name: "Work", color: "blue", spaces: ["b"] }]);
+  repo("/work/a");
+  repo("/work/w", "/work/a/.git");
+  const view = mount();
+  await view.advance(100);
+  const status = (id) => {
+    const [first] = below(view.find(`row:space:${id}`)).filter((el) => arg(el, "size") === 14);
+    return { src: first.src, color: arg(first, "text_color"), turns: arg(first, "spin") !== undefined };
+  };
+  const src = (name) => {
+    const path = `mods/space-groups/icons/${name}.svg`;
+    assert.ok(existsSync(new URL(`../../${path}`, import.meta.url)), path);
+    return path;
+  };
+  assert.deepEqual(status("a"), { src: src("idle"), color: "<dim>", turns: false });
+  assert.deepEqual(status("w"), { src: src("blocked"), color: "<blocked>", turns: false }, "a worktree shows its status too");
+  assert.deepEqual(status("b"), { src: src("working"), color: "<working>", turns: true }, "in a group as well");
+  assert.deepEqual(status("c"), { src: src("done"), color: "<done>", turns: false });
+  assert.deepEqual(status("e"), { src: src("terminal"), color: "<dim>", turns: false }, "without an agent it is a terminal");
+  const dots = ["a", "w", "b", "c", "e"].flatMap((id) => below(view.find(`row:space:${id}`)).filter((el) => arg(el, "size") === 6));
+  assert.deepEqual(dots, [], "the status is not repeated at the end of the row");
+});
+
+test("a line leads from a main checkout's status to each of its worktrees, and on past all but the last", async () => {
+  scene(list("a", "v", "w", "b", "c"), [{ id: "G", name: "Work", color: "blue", spaces: ["b"] }]);
+  repo("/work/a");
+  repo("/work/v", "/work/a/.git");
+  repo("/work/w", "/work/a/.git");
+  repo("/work/b");
+  repo("/work/c", "/work/b/.git");
+  const view = mount();
+  await view.advance(100);
+  assert.deepEqual(rowIds(view), ["row:space:a", "row:space:v", "row:space:w", "row:group:G", "row:space:b", "row:space:c"]);
+  const branches = ids(view.tree()).filter((id) => /^(branch|trunk):/.test(id));
+  assert.deepEqual(branches, ["branch:space:v", "trunk:space:v", "branch:space:w", "branch:space:c"]);
+  const middle = (id) => arg(view.find(`row:space:${id}`), "pl") + 7;
+  assert.equal(arg(view.find("branch:space:v"), "left"), middle("a"));
+  assert.equal(arg(view.find("trunk:space:v"), "left"), middle("a"));
+  assert.equal(arg(view.find("branch:space:c"), "left"), middle("b"));
+  const end = arg(view.find("branch:space:c"), "left") + arg(view.find("branch:space:c"), "w");
+  assert.ok(end < arg(view.find("row:space:c"), "pl"), "it stops short of the worktree's own icon");
+});
+
+test("a member's status lines up with its group's name, and a worktree sits further in", async () => {
+  scene(list("a", "b", "w"), [{ id: "G", name: "Work", color: "blue", spaces: ["b"] }]);
+  repo("/work/b");
+  repo("/work/w", "/work/b/.git");
+  const view = mount();
+  await view.advance(100);
+  const left = (id) => arg(view.find(id), "pl");
+  const group = view.find("row:group:G");
+  const chevron = below(group).find((el) => el.kind === "svg");
+  assert.equal(left("row:space:b"), arg(group, "border") + arg(group, "pl") + arg(chevron, "size") + arg(group, "gap"));
+  assert.ok(left("row:space:a") < left("row:space:b"));
+  assert.ok(left("row:space:b") < left("row:space:w"));
 });
 
 test("below 160 px it draws the rail, where rows cannot be dragged", async () => {
@@ -502,7 +576,7 @@ test("a space dropped on an empty group comes to it, and the line is under the r
   await view.advance(50);
   await dragOnto(view, "space:a", "group:E", "upper", null);
   const line = view.find("drop:group:E");
-  assert.ok(line.calls.some(([k]) => k === "bottom") && line.calls.some(([k, v]) => k === "left" && v === 18));
+  assert.ok(line.calls.some(([k]) => k === "bottom") && line.calls.some(([k, v]) => k === "left" && v === 24));
   await view.fire("rows", "on_window_mouse_up", "left", { position: { x: 40, y: 10 }, local_position: { x: 40, y: 10 }, bounds: ROWS_BOX });
   await view.advance(2000);
   assert.deepEqual(host.shared[GROUPS], [{ id: "E", name: "E", color: "red", spaces: ["a"] }]);
@@ -932,10 +1006,10 @@ test("the detail names the branch git gives for the space's folder, even when He
   host.git["/work/a"].branch = ok("adaptive\n");
   const view = mount();
   await view.advance(100);
-  assert.deepEqual(texts(view.find("row:space:a")), ["A", "a", "adaptive", "↓24"]);
+  assert.deepEqual(texts(view.find("row:space:a")), ["a", "adaptive", "↓24"]);
   host.git["/work/a"].branch = { code: 1, stdout: "", stderr: "" };
   await view.advance(30_000);
-  assert.deepEqual(texts(view.find("row:space:a")), ["A", "a", "(detached)", "↓24"]);
+  assert.deepEqual(texts(view.find("row:space:a")), ["a", "(detached)", "↓24"]);
 });
 
 test("a grouped worktree that becomes a child of a newly opened main checkout keeps its group, and is back in it when that closes", async () => {

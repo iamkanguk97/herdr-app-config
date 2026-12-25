@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  isRail, pastSlop, halfOf, within, gitFolder, factsKey, repoName, detailParts, colorValue, statusKey,
+  isRail, pastSlop, halfOf, within, gitFolder, factsKey, repoName, detailParts, colorValue,
   activeRowIndex, lineEdge, menuSize, MENU_WIDTH, dueIn, actionFor, readFolder, folderLabel, restoreTarget, isDraggedRow,
   groupStatusKey, markInk, MARK_DARK, ungroupLabel, inkOn, blend, editorSize, madeSpace,
 } from "../../mods/space-groups/view.js";
@@ -108,14 +108,6 @@ test("a stored color is an ansi name or #rrggbb; anything else is no color", () 
   assert.equal(colorValue("ansi99", theme), null);
   assert.equal(colorValue("red", theme), null);
   assert.equal(colorValue(null, theme), null);
-});
-
-test("a space row's dot shows blocked and done, not working, as the built-in view does", () => {
-  assert.equal(statusKey("blocked"), "blocked");
-  assert.equal(statusKey("done"), "done");
-  assert.equal(statusKey("working"), null);
-  assert.equal(statusKey("idle"), null);
-  assert.equal(statusKey(null), null);
 });
 
 test("a folded group's dot shows its most urgent status, working included", () => {

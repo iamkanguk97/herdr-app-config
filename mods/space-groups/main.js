@@ -20,7 +20,7 @@ import { spaceColors } from "./colors.js";
 import { menuItems, listMenu, groupMenu } from "./menu.js";
 import {
   MENU_ITEM, MENU_SEPARATOR, MENU_PADDING, LIST_WIDTH, isRail, pastSlop, halfOf, within, gitFolder, factsKey, detailParts,
-  colorValue, statusKey, groupStatusKey, markInk, inkOn, blend, activeRowIndex, lineEdge, menuSize, actionFor, dueIn, restoreTarget,
+  colorValue, groupStatusKey, markInk, inkOn, blend, activeRowIndex, lineEdge, menuSize, actionFor, dueIn, restoreTarget,
   isDraggedRow, ungroupLabel, readFolder, editorSize, madeSpace,
 } from "./view.js";
 
@@ -37,6 +37,13 @@ const ROW_H = 30;
 const GROUP_H = 28;
 // Above and below a group row, so filled rows next to each other stay apart.
 const GROUP_GAP = 2;
+// Puts a member's status under the group's name, past the group row's border and arrow.
+const INSET = 16;
+const STATUS_SIZE = 14;
+// Leaves room for the line from the main checkout before a worktree's own status.
+const CHILD_INSET = 20;
+// Most spaces are at rest most of the time, so only the other statuses get a color.
+const STATUS_COLORS = { blocked: "blocked", done: "done", working: "working", idle: "dim" };
 const MACHINE_H = 26;
 const RAIL_BAR_H = 12;
 const WATCH = 250;
@@ -393,36 +400,33 @@ export default class SpaceGroups extends View {
         .on_window_mouse_up("left", (e, cx) => this.release(e, cx)))
       .children(m.rows.map((row, i) => {
         if (rail) return this.railRow(t, m, row);
-        const el = (row.kind === "space" ? this.spaceRow(t, m, row) : row.kind === "group" ? this.groupRow(t, row) : this.machineRow(t, row))
+        const el = (row.kind === "space" ? this.spaceRow(t, m, row, m.rows[i + 1]?.child === true) : row.kind === "group" ? this.groupRow(t, row) : this.machineRow(t, row))
           .when(this.drag !== null, (el) => el.on_mouse_move((e, cx) => this.hover(row, e, cx)));
         const edge = lineEdge(line, i, count);
         return edge ? el.child(dropLine(t, row, edge, line.indent)) : el;
       }));
   }
 
-  spaceRow(t, m, row) {
+  spaceRow(t, m, row, more) {
     const s = m.byId.get(row.id);
     const fact = this.facts[row.id];
     const d = detailParts({
       name: row.name, named: s?.named ?? false, branch: row.branch, repo: fact?.repo ?? null, ahead: row.ahead, behind: row.behind,
     });
-    const dot = statusKey(row.status);
-    const inset = (row.group ? 10 : 0) + (row.child ? 22 : 0);
-    return h_flex().id(`row:${row.key}`).relative().h(ROW_H).flex_none().mx(8).pl(8 + inset).pr(8).gap(8).items_center()
+    const left = 8 + (row.group ? INSET : 0);
+    return h_flex().id(`row:${row.key}`).relative().h(ROW_H).flex_none().mx(8).pl(left + (row.child ? CHILD_INSET : 0)).pr(8).gap(8).items_center()
       .rounded(6).text_size(13)
       .when(row.active, (el) => el.bg(t.selected))
       .when(!row.active, (el) => el.hover((s) => s.bg(t.hover)))
       .when(this.drag?.moving === true && isDraggedRow(row, this.drag), (el) => el.opacity(0.4))
       .when(row.group !== null, (el) => el.child(groupLine(t, row)))
-      .child(row.child
-        ? svg(icon("branch")).size(13).flex_none().text_color(t.dim)
-        : mark(t, row, 18))
+      .when(row.child, (el) => el.children(worktreeLines(t, row, left + STATUS_SIZE / 2, more)))
+      .child(statusIcon(t, row.status))
       .child(div().flex_shrink_1().min_w(0).truncate().text_color(t.foreground).child(row.name))
       .child(div().flex_1().min_w(0))
       .when(d.text !== "", (el) => el.child(div().flex_shrink_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(d.text)))
       .when(d.ahead !== null, (el) => el.child(div().flex_none().text_size(12).text_color(t.ansi2).child(d.ahead)))
       .when(d.behind !== null, (el) => el.child(div().flex_none().text_size(12).text_color(t.ansi1).child(d.behind)))
-      .when(dot !== null, (el) => el.child(div().size(6).flex_none().rounded_full().bg(t[dot])))
       .on_click(() => this.click(row.key, () => run("space.select", { id: row.id })))
       .on_mouse_down("left", (e, cx) => this.press(row, e, cx))
       .on_mouse_down("right", own(() => this.openSpaceMenu(row, m)));
@@ -493,7 +497,7 @@ export default class SpaceGroups extends View {
       .when(!row.active, (el) => el.hover((s) => s.bg(t.hover)))
       .tooltip(row.name)
       .when(row.group !== null, (el) => el.child(groupLine(t, row)))
-      .child(mark(t, row, 22))
+      .child(mark(t, row))
       .on_click(() => run("space.select", { id: row.id }))
       .on_mouse_down("right", own(() => this.openSpaceMenu(row, m)));
   }
@@ -728,10 +732,26 @@ function own(open) {
   };
 }
 
-function mark(t, row, size) {
+function mark(t, row) {
   const color = colorValue(row.color, t) ?? t.dim;
-  return div().size(size).flex_none().rounded(size > 18 ? 6 : 4).bg(color).flex().items_center().justify_center()
-    .text_size(size > 18 ? 12 : 11).font_semibold().text_color(markInk(color)).child(row.mark);
+  return div().size(22).flex_none().rounded(6).bg(color).flex().items_center().justify_center()
+    .text_size(12).font_semibold().text_color(markInk(color)).child(row.mark);
+}
+
+// x: the middle of the main checkout's status. more: another of its worktrees follows.
+function worktreeLines(t, row, x, more) {
+  const color = blend(t.dim, t.chrome, 0.35);
+  const branch = div().id(`branch:${row.key}`).absolute().left(x).top(0).w(10).h(ROW_H / 2)
+    .border_l(1).border_b(1).rounded_bl(4).border_color(color);
+  const trunk = div().id(`trunk:${row.key}`).absolute().left(x).top(0).bottom(0).w(1).bg(color);
+  return more ? [branch, trunk] : [branch];
+}
+
+// Without a status no agent runs in the space, only a terminal.
+function statusIcon(t, status) {
+  const color = STATUS_COLORS[status] ?? "dim";
+  const el = svg(icon(STATUS_COLORS[status] ? status : "terminal")).size(STATUS_SIZE).flex_none().text_color(t[color]);
+  return status === "working" ? el.spin(4000) : el;
 }
 
 // A status color can be close to the group's own, so the dot gets the sidebar's color behind it.
@@ -745,6 +765,6 @@ function groupLine(t, row) {
 }
 
 function dropLine(t, row, edge, indent) {
-  const el = div().id(`drop:${row.key}`).absolute().left(indent ? 18 : 0).right(0).h(2).rounded(1).bg(t.accent);
+  const el = div().id(`drop:${row.key}`).absolute().left(indent ? 8 + INSET : 0).right(0).h(2).rounded(1).bg(t.accent);
   return edge === "top" ? el.top(-1) : el.bottom(-1);
 }
