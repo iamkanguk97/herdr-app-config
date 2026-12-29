@@ -30,6 +30,12 @@ test("a linked worktree: common dir elsewhere, the main checkout's .git is the r
   });
 });
 
+test("a submodule is a main checkout, though its git folder lies in the repository around it", () => {
+  assert.deepEqual(gitFacts(ok("/r/app/sub\n"), ok("/r/app/.git/modules/sub\n"), fail), {
+    repo: "/r/app/.git/modules/sub", linked: false, ahead: null, behind: null,
+  });
+});
+
 test("trailing slashes do not make a main checkout look linked", () => {
   assert.equal(gitFacts(ok("/r/app/\n"), ok("/r/app/.git/\n"), fail).linked, false);
   assert.equal(gitFacts(ok("C:/r/app\r\n"), ok("C:/r/app/.git\r\n"), fail).linked, false);

@@ -303,12 +303,10 @@ test("ahead and behind are asked again slowly, and only while the window can be 
   host.window.visible = false;
   await view.advance(30_000);
   await view.advance(60_000);
-  assert.ok(!view.repeating().includes(30_000));
   assert.equal(counts(), first + 1);
   host.window.visible = true;
-  view.render();
-  await view.advance(30_100);
-  assert.equal(counts(), first + 2);
+  await view.advance(30_000);
+  assert.equal(counts(), first + 2, "asked again soon after the window is back, though nothing redrew the list");
 });
 
 test("dragging a row onto the upper half of another moves it there, and the row does not snap back", async () => {
@@ -955,6 +953,29 @@ test("changed files and commits never pushed are asked with the rest and again o
   assert.equal(view.view.facts.a.changed, 0, "the number it had");
 });
 
+test("while git still looks for changed files, everything else known of a space shows", async () => {
+  scene(list("a", "w"));
+  repo("/work/a", "/work/a/.git", "2\t0");
+  repo("/work/w", "/work/a/.git");
+  host.git["/work/w"].branch = ok("fix/login\n");
+  for (const folder of ["/work/a", "/work/w"]) host.git[folder].changes = "stuck";
+  const view = mount();
+  await view.advance(100);
+  assert.deepEqual(texts(view.find("row:space:a")), ["a", "↑2"]);
+  assert.deepEqual(texts(view.find("row:space:w")), ["fix/login"]);
+  assert.ok(view.find("branch:space:w"), "it hangs from the main checkout");
+});
+
+test("on the slow tick, too, the counts do not wait for the changed files", async () => {
+  scene(list("a"));
+  repo("/work/a", "/work/a/.git", "2\t0");
+  const view = mount();
+  await view.advance(100);
+  Object.assign(host.git["/work/a"], { counts: ok("3\t0"), changes: "stuck" });
+  await view.advance(30_000);
+  assert.deepEqual(texts(view.find("row:space:a")), ["a", "↑3"]);
+});
+
 test("slow ticks while git is stuck do not grow the queue", async () => {
   scene(list("a", "b", "c", "d", "e"));
   for (const id of ["a", "b", "c", "d", "e"]) repo(`/work/${id}`);
@@ -1119,6 +1140,7 @@ test("the time has a column of its own, there even while it is unknown, so the w
   await view.advance(100);
   assert.deepEqual(texts(timeOf(view, "a")), ["2h"]);
   assert.deepEqual(texts(timeOf(view, "b")), []);
+  assert.ok(timeOf(view, "a").calls.some(([key]) => key === "text_right"));
   assert.equal(arg(view.find("row:space:b"), "tooltip"), undefined, "nothing is known of it");
 });
 
@@ -1151,6 +1173,20 @@ test("the time a space was made is kept after that terminal closed and the sideb
   const view = mount();
   await view.advance(100);
   assert.deepEqual(texts(timeOf(view, "a")), ["2h"]);
+});
+
+test("the time of a closed space is forgotten, but not while another machine is still loading", async () => {
+  aged(130 * MINUTE);
+  localStorage.setItem("spaces.created", JSON.stringify({ gone: 5 }));
+  host.machines = [{ name: null, layout: "ready" }, { name: "vps", layout: "loading" }];
+  const view = mount();
+  await view.advance(100);
+  const kept = () => Object.keys(JSON.parse(localStorage.getItem("spaces.created"))).sort();
+  assert.deepEqual(kept(), ["a", "gone"]);
+  host.machines = [{ name: null, layout: "ready" }, { name: "vps", layout: "ready" }];
+  host.changed();
+  await view.advance(100);
+  assert.deepEqual(kept(), ["a"]);
 });
 
 test("a space whose terminal Herdr lists only later gets its time then, and terminals are not read after that", async () => {

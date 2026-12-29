@@ -11,6 +11,9 @@ export const GIT_ARGS = {
   unpushed: ["rev-list", "--count", "HEAD", "--not", "--remotes"],
 };
 
+// A submodule's git folder is not its own either, but in the repository around it.
+const SUBMODULE = /\/\.git\/modules\//;
+
 const PLAIN = { repo: null, linked: false, ahead: null, behind: null };
 
 function path(result) {
@@ -28,7 +31,7 @@ export function gitFacts(toplevel, common, counts) {
   const top = path(toplevel);
   const repo = path(common);
   if (top === null || repo === null) return { ...PLAIN };
-  return { repo, linked: repo !== `${top}/.git`, ...aheadBehind(counts) };
+  return { repo, linked: repo !== `${top}/.git` && !SUBMODULE.test(repo), ...aheadBehind(counts) };
 }
 
 // What the view stores for an exec that rejected (unreachable machine, timeout): git was not asked,

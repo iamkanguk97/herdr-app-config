@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { GIT_ARGS, withChanges, withCounts } from "../../mods/space-groups/git.js";
+import { GIT_ARGS, gitFacts, withChanges, withCounts } from "../../mods/space-groups/git.js";
 import { askCounts } from "../../mods/space-groups/asking.js";
 
 const root = mkdtempSync(join(tmpdir(), "space-groups-git-"));
@@ -75,6 +75,20 @@ test("a branch whose remote branch was deleted counts the same way", async () =>
   assert.deepEqual(await countsIn(dir), { ahead: 0, behind: 0 });
   git(dir, "push", "--quiet", "origin", "--delete", "feature");
   assert.deepEqual(await countsIn(dir), { ahead: 1, behind: 0 });
+});
+
+test("a worktree is linked; the main checkout and a submodule are not", async () => {
+  const lib = repository("lib");
+  commit(lib, "first");
+  const dir = repository("app");
+  commit(dir, "first");
+  git(dir, "worktree", "add", "--quiet", "-b", "feature", join(root, "app-feature"));
+  git(dir, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", lib, "sub");
+  const linked = async (cwd) => {
+    const ask = asker(cwd);
+    return gitFacts(await ask(GIT_ARGS.toplevel), await ask(GIT_ARGS.common), null).linked;
+  };
+  assert.deepEqual([await linked(dir), await linked(join(root, "app-feature")), await linked(join(dir, "sub"))], [false, true, false]);
 });
 
 test("without a remote, or without a commit, there is nothing to count", async () => {

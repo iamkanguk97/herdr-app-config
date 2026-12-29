@@ -410,7 +410,7 @@ export default class SpaceGroups extends View {
       this.busy.add(job.id);
       cx.spawn(async (cx) => {
         try {
-          if (await this.learn(job)) cx.notify();
+          await this.learn(job, cx);
         } finally {
           this.busy.delete(job.id);
           this.pump(cx);
@@ -420,52 +420,57 @@ export default class SpaceGroups extends View {
   }
 
   // One git process at a time per job, so at most MAX_GIT run at once.
-  async learn({ id, all }) {
+  async learn({ id, all }, cx) {
     const s = spaces().find((x) => x.id === id);
-    if (!s) return false;
+    if (!s) return;
     const here = panes();
     const folder = gitFolder(s, here);
     const key = factsKey(s, here);
-    if (this.asked[id] !== key) return false;
+    if (this.asked[id] !== key) return;
     const options = { cwd: folder ?? undefined, on: s.machine, timeout: GIT_TIMEOUT };
     const git = (args) => exec("git", args, options).catch(() => REJECTED);
-    if (!all) {
+    if (all) {
+      const top = await git(GIT_ARGS.toplevel);
+      const common = top?.code === 0 ? await git(GIT_ARGS.common) : null;
+      const counts = common?.code === 0 ? await askCounts(git) : null;
+      const branch = common?.code === 0 ? await git(GIT_ARGS.branch) : null;
+      // A newer question about this space is queued; its answer wins.
+      if (this.asked[id] !== key) return;
+      const got = answer({ top, common, counts, branch, old: this.facts[id] ?? this.failed[id]?.known });
+      if (got.failed) {
+        Object.assign(this, afterFailure({ facts: this.facts, failed: this.failed, id, now: Date.now() }));
+        cx.notify();
+        return;
+      }
+      const out = afterSuccess({ facts: this.facts, failed: this.failed, id, fact: got.fact });
+      this.facts = out.facts;
+      this.failed = out.failed;
+      if (out.changed) cx.notify();
+    } else {
       const known = this.facts[id];
-      if (!known?.repo) return false;
-      const counted = withCounts(known, await askCounts(git));
-      const next = withChanges(withBranch(counted, await git(GIT_ARGS.branch)), await git(GIT_ARGS.changes));
-      if (this.asked[id] !== key || this.facts[id] !== known || next === known) return false;
-      this.facts = { ...this.facts, [id]: next };
-      return true;
+      if (!known?.repo) return;
+      const next = withBranch(withCounts(known, await askCounts(git)), await git(GIT_ARGS.branch));
+      if (this.asked[id] !== key || this.facts[id] !== known) return;
+      this.setFact(id, next, cx);
     }
-    const top = await git(GIT_ARGS.toplevel);
-    const common = top?.code === 0 ? await git(GIT_ARGS.common) : null;
-    const counts = common?.code === 0 ? await askCounts(git) : null;
-    const branch = common?.code === 0 ? await git(GIT_ARGS.branch) : null;
-    const changes = common?.code === 0 ? await git(GIT_ARGS.changes) : null;
-    // A newer question about this space is queued; its answer wins.
-    if (this.asked[id] !== key) return false;
-    const got = answer({ top, common, counts, branch, changes, old: this.facts[id] ?? this.failed[id]?.known });
-    if (got.failed) {
-      Object.assign(this, afterFailure({ facts: this.facts, failed: this.failed, id, now: Date.now() }));
-      return true;
-    }
-    const out = afterSuccess({ facts: this.facts, failed: this.failed, id, fact: got.fact });
-    this.facts = out.facts;
-    this.failed = out.failed;
-    return out.changed;
+    if (!this.facts[id]?.repo) return;
+    // Looking through a large folder can take seconds, so what is known already is drawn first.
+    const changes = await git(GIT_ARGS.changes);
+    if (this.asked[id] === key) this.setFact(id, withChanges(this.facts[id], changes), cx);
+  }
+
+  setFact(id, fact, cx) {
+    if (fact === this.facts[id]) return;
+    this.facts = { ...this.facts, [id]: fact };
+    cx.notify();
   }
 
   // The counts change without any event Herdr reports (an edit, a commit, a push), so they are asked again
   // slowly, and only while the window can be seen. Spaces whose git failed are asked again then too.
+  // The timer goes on while the window is hidden, since nothing may redraw the list when it is back.
   keepFresh(cx) {
-    if (this.refresher || window()?.visible === false) return;
-    this.refresher = cx.timer.every(REFRESH, (cx) => {
-      if (window()?.visible === false) {
-        this.refresher.cancel();
-        this.refresher = null;
-        return;
-      }
+    this.refresher ??= cx.timer.every(REFRESH, (cx) => {
+      if (window()?.visible === false) return;
       for (const job of tickJobs({ facts: this.facts, failed: this.failed, now: Date.now(), asking: this.asking() })) this.ask(job);
       this.pump(cx);
     });

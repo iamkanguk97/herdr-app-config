@@ -68,12 +68,11 @@ test("a machine that is away at any of these questions gives no counts to go by"
   assert.equal(await askCounts(git({ counts: noUpstream, remotes: REMOTE, unpushed: REJECTED }).run), REJECTED);
 });
 
-test("changed files that could not be counted keep the number known for the same repository", () => {
+test("the number of changed files stands until it is counted again, for the same repository", () => {
   const old = { repo: "/r/a/.git", linked: false, ahead: 0, behind: 0, changed: 3 };
-  const asked = { counts: ok("0\t0"), changes: REJECTED, old };
+  const asked = { counts: ok("0\t0"), old };
   assert.equal(answer({ top: ok("/r/a"), common: ok("/r/a/.git"), ...asked }).fact.changed, 3);
   assert.equal(answer({ top: ok("/r/b"), common: ok("/r/b/.git"), ...asked }).fact.changed, undefined);
-  assert.equal(answer({ top: ok("/r/a"), common: ok("/r/a/.git"), ...asked, changes: ok("") }).fact.changed, 0);
   assert.equal(sameFacts(old, { ...old, changed: 0 }), false);
 });
 
