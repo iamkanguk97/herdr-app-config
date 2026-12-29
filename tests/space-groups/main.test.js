@@ -210,6 +210,99 @@ test("a member's status is as far from the group's line as from its name, and a 
   assert.ok(left("row:space:b") < left("row:space:w"));
 });
 
+const SHADES = { foreground: "#eeeeef", chrome: "#16191d", dim: "#6f7175" };
+const nameOf = (view, id) => {
+  const el = holding(view.find(`row:space:${id}`), id);
+  return { bold: el.calls.some(([key]) => key === "font_bold"), color: arg(el, "text_color") };
+};
+const MAIN_NAME = { bold: true, color: "#eeeeef" };
+const WORKTREE_NAME = { bold: false, color: "#b2b2b4" };
+const dividers = (view) => ids(view.tree()).filter((id) => id.startsWith("divider:"));
+
+test("a main space's name is bold and a worktree's is dimmed, also when its main space is closed", async () => {
+  scene(list("a", space("v", { named: true }), "b", space("w", { named: true })));
+  host.theme = SHADES;
+  repo("/work/a");
+  repo("/work/v", "/work/a/.git");
+  repo("/work/w", "/work/closed/.git");
+  const view = mount();
+  await view.advance(100);
+  assert.deepEqual(nameOf(view, "a"), MAIN_NAME);
+  assert.deepEqual(nameOf(view, "v"), WORKTREE_NAME);
+  assert.deepEqual(nameOf(view, "b"), MAIN_NAME, "a space without worktrees is a main space");
+  assert.deepEqual(nameOf(view, "w"), WORKTREE_NAME);
+});
+
+test("a worktree set aside is faded once, not dimmed as well", async () => {
+  scene(list("a", space("v", { named: true })));
+  host.theme = SHADES;
+  host.shared["space-groups.aside"] = ["v"];
+  repo("/work/a");
+  repo("/work/v", "/work/a/.git");
+  const view = mount();
+  await view.advance(100);
+  assert.deepEqual(nameOf(view, "v"), { bold: false, color: "#eeeeef" });
+  assert.equal(arg(holding(view.find("row:space:v"), "v"), "opacity"), ASIDE_OPACITY);
+});
+
+test("a line in a gap of its own shows where a main space's worktrees end, and nowhere else", async () => {
+  scene(list("a", "v", "b", "c", "d", "w", "e"), [{ id: "G", name: "Work", color: "blue", spaces: ["d"] }]);
+  host.theme = SHADES;
+  repo("/work/a");
+  repo("/work/v", "/work/a/.git");
+  repo("/work/d");
+  repo("/work/w", "/work/d/.git");
+  const view = mount();
+  await view.advance(100);
+  assert.deepEqual(rowIds(view), ["a", "v", "b", "c", "group:G", "d", "w", "e"].map((id) => `row:${id.includes(":") ? id : `space:${id}`}`));
+  assert.deepEqual(dividers(view), ["divider:space:b", "divider:space:e"], "not between b and c, nor above a group's own row");
+  assert.equal(view.find("rows").kids.length, 8, "it is part of a row: the list scrolls to a row by its place among the children");
+  const row = view.find("row:space:b");
+  const line = view.find("divider:space:b");
+  assert.equal(arg(row, "mt"), 9);
+  assert.deepEqual([arg(line, "top"), arg(line, "h")], [-5, 1], "in the middle of the gap");
+  assert.deepEqual([arg(line, "left"), arg(line, "right")], [arg(row, "pl"), arg(row, "pr")], "as wide as what the row shows");
+  assert.equal(arg(line, "bg"), "#47494d");
+  assert.equal(arg(view.find("row:space:c"), "mt"), undefined);
+});
+
+test("between two main spaces of one group, the group's line runs on through the gap", async () => {
+  scene(list("a", "v", "b"), [{ id: "G", name: "Work", color: "blue", spaces: ["a", "b"] }]);
+  repo("/work/a");
+  repo("/work/v", "/work/a/.git");
+  const view = mount();
+  await view.advance(100);
+  assert.deepEqual(dividers(view), ["divider:space:b"]);
+  assert.equal(arg(view.find("line:space:b"), "top"), -arg(view.find("row:space:b"), "mt"));
+  assert.equal(arg(view.find("divider:space:b"), "left"), arg(view.find("row:space:b"), "pl"));
+});
+
+test("while dragging, the drop line takes the place of the line between two main spaces", async () => {
+  scene(list("a", "v", "b", "c"));
+  repo("/work/a");
+  repo("/work/v", "/work/a/.git");
+  const view = mount();
+  await view.advance(100);
+  const at = arg(view.find("divider:space:b"), "top");
+  await dragOnto(view, "space:c", "space:b", "upper", null);
+  assert.equal(arg(view.find("drop:space:b"), "top"), at);
+  assert.deepEqual(dividers(view), []);
+  await dragOnto(view, "space:c", "space:a", "upper", null);
+  assert.equal(arg(view.find("drop:space:a"), "top"), -1);
+  assert.deepEqual(dividers(view), ["divider:space:b"]);
+});
+
+test("the rail has no line between main spaces", async () => {
+  scene(list("a", "v", "b"));
+  repo("/work/a");
+  repo("/work/v", "/work/a/.git");
+  const view = mount();
+  await view.advance(100);
+  await view.fire("space-groups", "on_size_change", { width: 120, height: 600 });
+  assert.deepEqual(rowIds(view), ["row:space:a", "row:space:v", "row:space:b"]);
+  assert.deepEqual(dividers(view), []);
+});
+
 test("below 160 px it draws the rail, where rows cannot be dragged", async () => {
   scene(list("a", "b"));
   const view = mount();

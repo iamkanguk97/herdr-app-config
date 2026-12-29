@@ -31,11 +31,12 @@ export function buildRows({ spaces, groups, facts, colors, folded, machines, asi
     const s = byId.get(id);
     const f = facts[id];
     const branch = f?.repo && f.branch !== undefined ? f.branch : s.branch;
+    const linked = f?.linked ?? false;
     return {
       kind: "space", key: `space:${id}`, id, machine: s.machine, entry, name: s.name,
-      title: titleOf({ name: s.name, named: s.named, branch, linked: f?.linked ?? false }), mark: markFor(s.name),
+      title: titleOf({ name: s.name, named: s.named, branch, linked }), mark: markFor(s.name),
       branch, changed: f?.changed ?? null, ahead: f?.ahead ?? null, behind: f?.behind ?? null, active: s.active, status: s.status,
-      color: Object.hasOwn(colors, id) ? colors[id] : null, child, parent: child ? parents[id] : null,
+      color: Object.hasOwn(colors, id) ? colors[id] : null, child, linked, parent: child ? parents[id] : null,
       group, groupColor: group === null ? null : groupById.get(group).color, draggable: !child, aside: aside.includes(id),
     };
   };
