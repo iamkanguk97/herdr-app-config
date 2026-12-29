@@ -40,7 +40,8 @@ export function menuItems(row, { spaces, groups, facts, machines }) {
   const parents = parentsOf(spaces, facts);
   const where = locate(arrange(spaces, groups, parents), row.id);
   if (!where) return [];
-  const rename = [{ action: "rename", label: "Rename" }];
+  const mark = row.aside ? { action: "bring-back", label: "Bring back" } : { action: "set-aside", label: "Set aside" };
+  const rename = [{ action: "rename", label: "Rename" }, mark];
   const worktree = [{ action: "new-worktree", label: "New worktree" }, { action: "open-worktree", label: "Open worktree" }];
   const close = [{ action: "close", label: "Close" }];
   if (row.child) return joined([rename, [...worktree, { action: "remove-worktree", label: "Remove worktree" }], close]);

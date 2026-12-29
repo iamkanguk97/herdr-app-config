@@ -1,7 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle, InputState, Input } from "gpui-base";
 import {
-  spaces, machines, panes, theme, settings, shared, setShared, run, exec, checking, props, openOverlay, closeOverlay,
+  spaces, machines, panes, agents, theme, settings, shared, setShared, run, exec, checking, props, openOverlay, closeOverlay,
   window, focused, home, nextCommand, notify, pickFolder,
 } from "herdr";
 import { GIT_ARGS, REJECTED, withCounts, withBranch, listed, settled } from "./git.js";
@@ -18,16 +18,18 @@ import { dropAt, claimSeats, pinEmpty } from "./drop.js";
 import { FOLD_KEYS, readFolded, toggleFold, activeId, followActive, existingFolds } from "./fold.js";
 import { spaceColors } from "./colors.js";
 import { menuItems, listMenu, groupMenu } from "./menu.js";
+import { readAside, setAside, pruneAside, agentStatuses, resumed, fadesIcon } from "./aside.js";
 import {
   MENU_ITEM, MENU_SEPARATOR, MENU_PADDING, LIST_WIDTH, isRail, pastSlop, halfOf, within, gitFolder, factsKey, detailParts,
   colorValue, groupStatusKey, markInk, inkOn, blend, activeRowIndex, lineEdge, menuSize, actionFor, dueIn, restoreTarget,
-  isDraggedRow, ungroupLabel, readFolder, editorSize, madeSpace,
+  isDraggedRow, ungroupLabel, readFolder, editorSize, madeSpace, ASIDE_OPACITY,
 } from "./view.js";
 
 const MOD = "space-groups";
 const GROUPS_KEY = "space-groups.groups";
 const COLORS_KEY = "space.colors";
 const FOLDER_KEY = "space-groups.folder";
+const ASIDE_KEY = "space-groups.aside";
 const icon = (name) => `mods/${MOD}/icons/${name}.svg`;
 const MAX_GIT = 3;
 const GIT_TIMEOUT = 15000;
@@ -84,6 +86,7 @@ export default class SpaceGroups extends View {
     this.keys = cx.focus_handle();
     this.picking = false;
     this.joining = [];
+    this.statuses = null;
     if (checking()) return;
     cx.spawn(async (cx) => {
       for (;;) this.command(await nextCommand(), cx);
@@ -96,6 +99,18 @@ export default class SpaceGroups extends View {
     else if (name === "pick-default") this.pick("Set default", (folder) => setShared(FOLDER_KEY, folder), cx);
     else if (name === "new-space-in") this.newSpaceIn(group, cx);
     else if (name === "pick-space-in") this.pick("Open", (folder) => this.newSpaceIn(group, cx, folder), cx);
+    else if (name === "set-aside") this.flipAside();
+  }
+
+  flipAside() {
+    const id = spaces().find((s) => s.active)?.id;
+    if (id !== undefined) this.markAside(id, !readAside(shared(ASIDE_KEY)).includes(id));
+  }
+
+  markAside(id, on) {
+    const aside = readAside(shared(ASIDE_KEY));
+    const next = setAside(aside, id, on);
+    if (next !== aside) setShared(ASIDE_KEY, next);
   }
 
   // run() does not say which space it made and the group needs its id, which `herdr-app do` prints.
@@ -163,7 +178,8 @@ export default class SpaceGroups extends View {
     const groups = readGroups(shared(GROUPS_KEY));
     const ms = machines();
     const { colors } = spaceColors(shared(COLORS_KEY), all, ms);
-    const rows = buildRows({ spaces: shown, groups, facts: this.facts, colors, folded: this.folded, machines: ms });
+    const aside = readAside(shared(ASIDE_KEY));
+    const rows = buildRows({ spaces: shown, groups, facts: this.facts, colors, folded: this.folded, machines: ms, aside });
     return { shown, groups, machines: ms, rows, byId: new Map(all.map((s) => [s.id, s])) };
   }
 
@@ -206,6 +222,7 @@ export default class SpaceGroups extends View {
       this.seats = pinned.last;
     }
     if (groups !== stored) setShared(GROUPS_KEY, groups);
+    this.keepAside(all, ms);
 
     const sync = syncMoves({ spaces: all, machines: ms, facts: this.facts, groups, now: Date.now(), state: this.sync });
     for (const move of sync.moves) run("space.move", move);
@@ -232,6 +249,16 @@ export default class SpaceGroups extends View {
 
     this.keepFresh(cx);
     if (redraw) cx.notify();
+  }
+
+  // New work for an agent means the person is back in its space.
+  keepAside(all, ms) {
+    const seen = agents();
+    const back = resumed(this.statuses, seen);
+    this.statuses = agentStatuses(seen);
+    const stored = readAside(shared(ASIDE_KEY));
+    const aside = back.reduce((now, id) => setAside(now, id, false), pruneAside(stored, all, ms));
+    if (aside !== stored) setShared(ASIDE_KEY, aside);
   }
 
   armDue(cx, due) {
@@ -414,6 +441,8 @@ export default class SpaceGroups extends View {
       name: row.name, named: s?.named ?? false, branch: row.branch, repo: fact?.repo ?? null, ahead: row.ahead, behind: row.behind,
     });
     const left = 8 + (row.group ? INSET : 0);
+    const fade = (el) => (row.aside ? el.opacity(ASIDE_OPACITY) : el);
+    const status = statusIcon(t, row.status);
     return h_flex().id(`row:${row.key}`).relative().h(ROW_H).flex_none().mx(8).pl(left + (row.child ? CHILD_INSET : 0)).pr(8).gap(8).items_center()
       .rounded(6).text_size(13)
       .when(row.active, (el) => el.bg(t.selected))
@@ -421,12 +450,12 @@ export default class SpaceGroups extends View {
       .when(this.drag?.moving === true && isDraggedRow(row, this.drag), (el) => el.opacity(0.4))
       .when(row.group !== null, (el) => el.child(groupLine(t, row)))
       .when(row.child, (el) => el.children(worktreeLines(t, row, left + STATUS_SIZE / 2, more)))
-      .child(statusIcon(t, row.status))
-      .child(div().flex_shrink_1().min_w(0).truncate().text_color(t.foreground).child(row.name))
+      .child(fadesIcon(row.status) ? fade(status) : status)
+      .child(fade(div().flex_shrink_1().min_w(0).truncate().text_color(t.foreground).child(row.name)))
       .child(div().flex_1().min_w(0))
-      .when(d.text !== "", (el) => el.child(div().flex_shrink_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(d.text)))
-      .when(d.ahead !== null, (el) => el.child(div().flex_none().text_size(12).text_color(t.ansi2).child(d.ahead)))
-      .when(d.behind !== null, (el) => el.child(div().flex_none().text_size(12).text_color(t.ansi1).child(d.behind)))
+      .when(d.text !== "", (el) => el.child(fade(div().flex_shrink_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(d.text))))
+      .when(d.ahead !== null, (el) => el.child(fade(div().flex_none().text_size(12).text_color(t.ansi2).child(d.ahead))))
+      .when(d.behind !== null, (el) => el.child(fade(div().flex_none().text_size(12).text_color(t.ansi1).child(d.behind))))
       .on_click(() => this.click(row.key, () => run("space.select", { id: row.id })))
       .on_mouse_down("left", (e, cx) => this.press(row, e, cx))
       .on_mouse_down("right", own(() => this.openSpaceMenu(row, m)));
@@ -497,7 +526,7 @@ export default class SpaceGroups extends View {
       .when(!row.active, (el) => el.hover((s) => s.bg(t.hover)))
       .tooltip(row.name)
       .when(row.group !== null, (el) => el.child(groupLine(t, row)))
-      .child(mark(t, row))
+      .child(row.aside ? mark(t, row).opacity(ASIDE_OPACITY) : mark(t, row))
       .on_click(() => run("space.select", { id: row.id }))
       .on_mouse_down("right", own(() => this.openSpaceMenu(row, m)));
   }
@@ -689,6 +718,7 @@ export default class SpaceGroups extends View {
     else if (effect.groups === "add") this.changeGroups((groups) => addToGroup(groups, id, effect.group));
     else if (effect.groups === "remove") this.changeGroups((groups) => removeFromGroup(groups, id));
     else if (effect.groups === "create") this.newGroup();
+    else if (effect.aside !== undefined) this.markAside(id, effect.aside);
   }
 
   newGroup() {
