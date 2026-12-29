@@ -33,6 +33,7 @@
 - **순서 바꾸기**: space나 그룹을 끌어서 옮깁니다. 끄는 동안 Esc를 누르면 취소됩니다.
 - **상태 아이콘**: space 이름 앞의 아이콘이 에이전트의 상태를 보여 줍니다. 톱니바퀴는 작업 중, 물음표 말풍선은 답을 기다리는 중, 색 있는 체크 배지는 안 보는 사이에 끝난 것, 회색 체크 배지는 끝난 것을 이미 본 것, Zz는 쉬는 중입니다. 회색 체크 배지는 한 시간 뒤에 Zz로 바뀝니다. 이 시간은 [옵션](#옵션)에서 바꿀 수 있습니다. `>_`는 에이전트 없이 터미널만 있다는 뜻입니다. 에이전트가 여럿이면 가장 급한 상태 하나만 보입니다.
 - **git worktree**: worktree에서 연 space는 원래 저장소의 space가 열려 있으면 그 아래에 들여서 보여 줍니다.
+- **치워 두기**: 당장 볼 일이 없는 space를 오른쪽 클릭하고 `Set aside`를 고르면 흐려집니다. `Bring back`을 고르거나 그 space의 에이전트에게 새 일을 맡기면 돌아옵니다. 에이전트가 답을 기다리거나 안 보는 사이에 끝났으면 아이콘은 흐려지지 않습니다. 원래 저장소의 space에서 고르면 그 아래 worktree의 space도 함께 바뀝니다. 키를 쓰려면 `keys.json`의 `layout:seasons-lab`에 `"cmd-shift-m": "space-groups.set-aside"`처럼 적습니다. 사이드바를 숨긴 동안에는 이 키가 듣지 않고, 새 일을 맡겨도 돌아오지 않습니다.
 - **브랜치**: space 옆에 브랜치 이름과, 원격보다 앞서거나 뒤처진 커밋 수(↑↓)를 보여 줍니다. `main`과 `master`는 이름을 생략합니다.
 
 ### 새 space를 여는 폴더
@@ -131,7 +132,7 @@ curl -fsSL https://raw.githubusercontent.com/iamkanguk97/herdr-app-config/main/u
 
 - `settings.json`에 저장된 선택과 `settings.json.bak`
 - Herdr가 저장해 둔 상태: `layouts/.state/`의 레이아웃 상태, `shared.json`의 `seasons.current`와 `seasons.applied`
-- Space 그룹: `shared.json`의 `space-groups.groups`(그룹)와 `space-groups.folder`(기본 폴더), `data/space-groups/`(접어 둔 그룹, 끝난 것을 본 시각)
+- Space 그룹: `shared.json`의 `space-groups.groups`(그룹), `space-groups.folder`(기본 폴더), `space-groups.aside`(치워 둔 space), `data/space-groups/`(접어 둔 그룹, 끝난 것을 본 시각)
 
 ## 개발
 
@@ -153,6 +154,7 @@ herdr-app check mods/space-groups
 | `mods/space-groups/order.js` | space를 보여 줄 순서를 정하고 Herdr의 순서를 거기에 맞춥니다 |
 | `mods/space-groups/drop.js` | 끌어다 놓은 것이 어디로 가는지, 빈 그룹이 어디에 남는지 정합니다 |
 | `mods/space-groups/git.js`, `asking.js` | 저장소, worktree, 브랜치를 git에 묻습니다 |
+| `mods/space-groups/aside.js` | 치워 둔 space를 기억하고 언제 되돌릴지 정합니다 |
 | `mods/space-groups/finished.js` | 끝난 것을 언제 봤는지 기억하고 회색 체크 배지를 언제까지 보일지 정합니다 |
 | `mods/space-groups/rows.js`, `view.js`, `menu.js`, `fold.js`, `colors.js` | 목록의 줄, 표시, 메뉴, 접힘, 색을 정합니다 |
 | `mods/space-groups/main.js` | 위의 것들을 Herdr에 연결하고 목록을 그립니다 |
