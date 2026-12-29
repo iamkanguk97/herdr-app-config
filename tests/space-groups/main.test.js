@@ -1285,13 +1285,13 @@ test("the row's menu offers Set aside, and Bring back once the space is set asid
     await view.fire(`row:space:${id}`, "on_mouse_down", "right", { position: { x: 40, y: 20 } });
     return host.overlays[0].props.items[1];
   };
-  assert.deepEqual(await second("a"), { action: "set-aside", label: "Set aside" });
-  assert.deepEqual(await second("b"), { action: "bring-back", label: "Bring back" });
+  assert.deepEqual(await second("a"), { action: "set-aside", label: "Set aside", spaces: ["a"] });
+  assert.deepEqual(await second("b"), { action: "bring-back", label: "Bring back", spaces: ["b"] });
 });
 
 test("the menu's Set aside and Bring back store the mark, and write nothing when it is already so", async () => {
   scene(list("a", "b"));
-  const items = [{ action: "set-aside", label: "Set aside" }, { action: "bring-back", label: "Bring back" }];
+  const items = [{ action: "set-aside", label: "Set aside", spaces: ["a"] }, { action: "bring-back", label: "Bring back", spaces: ["a"] }];
   const view = await popup({ menu: "space", id: "a", items });
   await view.fire("item:0", "on_click", {});
   assert.deepEqual(host.shared[ASIDE], ["a"]);
@@ -1319,6 +1319,65 @@ test("the set-aside command flips the shown space and stays in it; without a sho
   const before = host.writes.length;
   await command(view, "set-aside");
   assert.equal(host.writes.length, before);
+});
+
+// a is the main checkout of v and w; b is on its own.
+async function withTrees(active, aside) {
+  scene(["a", "v", "b", "w"].map((id, i) => space(id, { index: i + 1, active: id === active })));
+  repo("/work/a");
+  repo("/work/v", "/work/a/.git");
+  repo("/work/w", "/work/a/.git");
+  repo("/work/b");
+  host.shared[ASIDE] = aside;
+  const view = mount();
+  await view.advance(100);
+  return view;
+}
+
+test("the menu's Set aside on a main checkout covers its worktrees and no other space, and so does Bring back", async () => {
+  const view = await withTrees("b", ["w"]);
+  const pick = async (id) => {
+    host.overlays.length = 0;
+    await view.fire(`row:space:${id}`, "on_mouse_down", "right", { position: { x: 40, y: 20 } });
+    const redrawList = host.changed;
+    const menu = await popup(host.overlays[0].props);
+    await menu.fire("item:1", "on_click", {});
+    host.changed = redrawList;
+    host.changed();
+    await view.advance(10);
+  };
+  await pick("a");
+  assert.deepEqual([...host.shared[ASIDE]].sort(), ["a", "v", "w"]);
+  for (const id of ["a", "v", "w"]) assert.ok(fades(holding(view.find(`row:space:${id}`), id)), id);
+  await pick("v");
+  assert.deepEqual([...host.shared[ASIDE]].sort(), ["a", "w"], "a worktree comes back alone");
+  await pick("a");
+  assert.deepEqual(host.shared[ASIDE], []);
+});
+
+test("the set-aside command in a main checkout covers its worktrees, and in a worktree only that one", async () => {
+  const view = await withTrees("a", ["w"]);
+  await command(view, "set-aside");
+  assert.deepEqual([...host.shared[ASIDE]].sort(), ["a", "v", "w"]);
+  assert.equal(writesOf(ASIDE).length, 1);
+  await command(view, "set-aside");
+  assert.deepEqual(host.shared[ASIDE], []);
+  const other = await withTrees("v", []);
+  await command(other, "set-aside");
+  assert.deepEqual(host.shared[ASIDE], ["v"]);
+});
+
+test("new work for an agent in a worktree brings back that worktree alone, and a worktree opened later is not set aside", async () => {
+  const view = await withTrees("b", ["a", "v", "w"]);
+  await agentsBecome(view, [agent("p1", "a", "idle"), agent("p2", "v", "idle")]);
+  await agentsBecome(view, [agent("p1", "a", "idle"), agent("p2", "v", "working")]);
+  assert.deepEqual(host.shared[ASIDE], ["a", "w"]);
+  repo("/work/n", "/work/a/.git");
+  host.spaces = [...host.spaces, space("n", { index: 5 })];
+  host.changed();
+  await view.advance(100);
+  assert.ok(view.find("branch:space:n"), "it hangs from the main checkout");
+  assert.deepEqual(host.shared[ASIDE], ["a", "w"]);
 });
 
 test("a space set aside comes back when one of its agents is given new work", async () => {

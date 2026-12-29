@@ -207,8 +207,8 @@ test("each menu action becomes its command, the worktree dialog, or a group chan
   });
   assert.deepEqual(actionFor({ action: "add-to-group", group: "g2" }, "s1"), { groups: "add", group: "g2" });
   assert.deepEqual(actionFor({ action: "remove-from-group" }, "s1"), { groups: "remove" });
-  assert.deepEqual(actionFor({ action: "set-aside" }, "s1"), { aside: true });
-  assert.deepEqual(actionFor({ action: "bring-back" }, "s1"), { aside: false });
+  assert.deepEqual(actionFor({ action: "set-aside", spaces: ["s1", "s2"] }, "s1"), { aside: true, spaces: ["s1", "s2"] });
+  assert.deepEqual(actionFor({ action: "bring-back", spaces: ["s1"] }, "s1"), { aside: false, spaces: ["s1"] });
   assert.equal(actionFor({ action: "nonsense" }, "s1"), null);
 });
 

@@ -6,7 +6,8 @@ import { space, list, main, linked, plain, plainFacts, g, READY } from "./fixtur
 
 const SEP = { separator: true };
 
-const ASIDE = { action: "set-aside", label: "Set aside" };
+const setAside = (...spaces) => ({ action: "set-aside", label: "Set aside", spaces });
+const bringBack = (...spaces) => ({ action: "bring-back", label: "Bring back", spaces });
 
 function menuFor(spaces, groups, key, facts = plainFacts(spaces), machines = READY, aside = []) {
   const rows = buildRows({ spaces, groups, facts, colors: {}, folded: { groups: [], machines: [] }, machines, aside });
@@ -19,7 +20,7 @@ test("an ungrouped top-level space in a repository: rename, group items for each
   const facts = { ...plainFacts(spaces), a: main("/r/a/.git") };
   assert.deepEqual(menuFor(spaces, groups, "space:a", facts), [
     { action: "rename", label: "Rename" },
-    ASIDE,
+    setAside("a"),
     SEP,
     { action: "add-to-group", label: 'Add to "Work"', group: "G" },
     { action: "add-to-group", label: 'Add to "Blog"', group: "H" },
@@ -47,7 +48,7 @@ test("a worktree child: no group items, and Remove worktree", () => {
   const facts = { a: main("/r/.git"), fa: linked("/r/.git") };
   assert.deepEqual(menuFor(spaces, [g("G", ["a"])], "space:fa", facts), [
     { action: "rename", label: "Rename" },
-    ASIDE,
+    setAside("fa"),
     SEP,
     { action: "new-worktree", label: "New worktree" },
     { action: "open-worktree", label: "Open worktree" },
@@ -61,9 +62,17 @@ test("a space set aside is offered Bring back in place of Set aside, a worktree 
   const spaces = list("a", "fa", "b");
   const facts = { a: main("/r/.git"), fa: linked("/r/.git"), b: plain };
   const second = (key) => menuFor(spaces, [], key, facts, READY, ["fa", "b"])[1];
-  assert.deepEqual(second("space:a"), ASIDE);
-  assert.deepEqual(second("space:fa"), { action: "bring-back", label: "Bring back" });
-  assert.deepEqual(second("space:b"), { action: "bring-back", label: "Bring back" });
+  assert.deepEqual(second("space:a"), setAside("a", "fa"));
+  assert.deepEqual(second("space:fa"), bringBack("fa"));
+  assert.deepEqual(second("space:b"), bringBack("b"));
+});
+
+test("a main checkout's Set aside and Bring back name its worktrees too, whatever each of them is now", () => {
+  const spaces = list("a", "f1", "f2", "b");
+  const facts = { a: main("/r/.git"), f1: linked("/r/.git"), f2: linked("/r/.git"), b: plain };
+  const second = (aside) => menuFor(spaces, [g("G", ["a", "b"])], "space:a", facts, READY, aside)[1];
+  assert.deepEqual(second(["f2"]), setAside("a", "f1", "f2"));
+  assert.deepEqual(second(["a", "f2"]), bringBack("a", "f1", "f2"));
 });
 
 test("a row whose space is gone, or whose machine is gone, gets no menu", () => {
@@ -86,7 +95,7 @@ test("worktree items only for a space in a git repository, and none while its fa
   const spaces = list("a", "b");
   const plainMenu = [
     { action: "rename", label: "Rename" },
-    ASIDE,
+    setAside("a"),
     SEP,
     { action: "close", label: "Close" },
   ];

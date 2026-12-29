@@ -11,9 +11,9 @@ export function readAside(value) {
   return [...new Set(value.filter((id) => typeof id === "string" && id !== ""))];
 }
 
-export function setAside(aside, id, on) {
-  if (aside.includes(id) === on) return aside;
-  return on ? [...aside, id] : aside.filter((x) => x !== id);
+export function setAside(aside, ids, on) {
+  if (ids.every((id) => aside.includes(id) === on)) return aside;
+  return on ? [...new Set([...aside, ...ids])] : aside.filter((id) => !ids.includes(id));
 }
 
 export function pruneAside(aside, spaces, machines) {

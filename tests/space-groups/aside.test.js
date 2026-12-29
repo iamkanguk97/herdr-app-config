@@ -11,12 +11,14 @@ test("readAside keeps the ids, once each, and reads anything else as nothing set
   for (const garbage of [undefined, null, "a", 7, { a: true }]) assert.deepEqual(readAside(garbage), []);
 });
 
-test("setAside adds or takes out one space, and gives the same list back when nothing changes", () => {
-  const aside = ["a"];
-  assert.deepEqual(setAside(aside, "b", true), ["a", "b"]);
-  assert.deepEqual(setAside(aside, "a", false), []);
-  assert.equal(setAside(aside, "a", true), aside);
-  assert.equal(setAside(aside, "b", false), aside);
+test("setAside adds or takes out the spaces named, and gives the same list back when nothing changes", () => {
+  const aside = ["a", "b"];
+  assert.deepEqual(setAside(aside, ["c"], true), ["a", "b", "c"]);
+  assert.deepEqual(setAside(aside, ["b", "c", "d"], true), ["a", "b", "c", "d"], "one already in it stays once");
+  assert.deepEqual(setAside(aside, ["a", "c"], false), ["b"]);
+  assert.equal(setAside(aside, ["b", "a"], true), aside);
+  assert.equal(setAside(aside, ["c"], false), aside);
+  assert.equal(setAside(aside, [], false), aside);
 });
 
 test("pruneAside takes out closed spaces, and gives the same list back when all are open", () => {

@@ -4,7 +4,7 @@ import {
   spaces, machines, panes, agents, theme, settings, shared, setShared, run, exec, checking, props, openOverlay, closeOverlay,
   window, focused, home, nextCommand, notify, pickFolder,
 } from "herdr";
-import { GIT_ARGS, REJECTED, withCounts, withBranch, listed, settled } from "./git.js";
+import { GIT_ARGS, REJECTED, withCounts, withBranch, withWorktrees, listed, settled } from "./git.js";
 import {
   answer, afterFailure, afterSuccess, retryAt, dueRetries, tickJobs, enqueue, nextJob, forgetDead,
 } from "./asking.js";
@@ -103,13 +103,14 @@ export default class SpaceGroups extends View {
   }
 
   flipAside() {
-    const id = spaces().find((s) => s.active)?.id;
-    if (id !== undefined) this.markAside(id, !readAside(shared(ASIDE_KEY)).includes(id));
+    const all = spaces();
+    const id = all.find((s) => s.active)?.id;
+    if (id !== undefined) this.markAside(withWorktrees(id, all, this.facts), !readAside(shared(ASIDE_KEY)).includes(id));
   }
 
-  markAside(id, on) {
+  markAside(ids, on) {
     const aside = readAside(shared(ASIDE_KEY));
-    const next = setAside(aside, id, on);
+    const next = setAside(aside, ids, on);
     if (next !== aside) setShared(ASIDE_KEY, next);
   }
 
@@ -257,7 +258,7 @@ export default class SpaceGroups extends View {
     const back = resumed(this.statuses, seen);
     this.statuses = agentStatuses(seen);
     const stored = readAside(shared(ASIDE_KEY));
-    const aside = back.reduce((now, id) => setAside(now, id, false), pruneAside(stored, all, ms));
+    const aside = setAside(pruneAside(stored, all, ms), back, false);
     if (aside !== stored) setShared(ASIDE_KEY, aside);
   }
 
@@ -718,7 +719,7 @@ export default class SpaceGroups extends View {
     else if (effect.groups === "add") this.changeGroups((groups) => addToGroup(groups, id, effect.group));
     else if (effect.groups === "remove") this.changeGroups((groups) => removeFromGroup(groups, id));
     else if (effect.groups === "create") this.newGroup();
-    else if (effect.aside !== undefined) this.markAside(id, effect.aside);
+    else if (effect.aside !== undefined) this.markAside(effect.spaces, effect.aside);
   }
 
   newGroup() {

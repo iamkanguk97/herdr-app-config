@@ -70,6 +70,11 @@ export function parentsOf(spaces, facts) {
   return parents;
 }
 
+export function withWorktrees(id, spaces, facts) {
+  const parents = parentsOf(spaces, facts);
+  return [id, ...spaces.filter((s) => parents[s.id] === id).map((s) => s.id)];
+}
+
 export function listed(spaces, machines) {
   return spaces.length > 0 && machines.every((m) => m.layout === "ready");
 }

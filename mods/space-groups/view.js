@@ -163,7 +163,7 @@ export function actionFor(item, id) {
   if (item.action === "new-space-in" || item.action === "pick-space-in") return { run: [`space-groups.${item.action}:${item.group}`] };
   if (item.action === "rename") return { run: ["space.rename", { id }] };
   if (item.action === "close") return { run: ["space.close", { id }] };
-  if (item.action === "set-aside" || item.action === "bring-back") return { aside: item.action === "set-aside" };
+  if (item.action === "set-aside" || item.action === "bring-back") return { aside: item.action === "set-aside", spaces: item.spaces };
   const worktree = WORKTREE_ACTIONS[item.action];
   if (worktree) {
     const [width, height] = WORKTREE_SIZES[worktree];
