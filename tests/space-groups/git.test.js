@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GIT_ARGS, REJECTED, gitFacts, withCounts, withBranch, parentsOf, listed, settled } from "../../mods/space-groups/git.js";
+import { GIT_ARGS, REJECTED, gitFacts, withCounts, withBranch, parentsOf, withWorktrees, listed, settled } from "../../mods/space-groups/git.js";
 import { space, list, READY, main, linked, plain } from "./fixtures.js";
 
 const ok = (stdout) => ({ code: 0, stdout, stderr: "" });
@@ -122,4 +122,13 @@ test("withBranch reads only exit code 1 as a detached HEAD; any other failure ke
   const known = { repo: "/r/.git", linked: false, ahead: 0, behind: 0, branch: "dev" };
   assert.equal(withBranch(known, { code: 128, stdout: "", stderr: "fatal: unable to read HEAD" }), known);
   assert.equal(withBranch(known, { code: 1, stdout: "", stderr: "" }).branch, null);
+});
+
+test("withWorktrees names a main checkout's space and its open worktrees, and any other space alone", () => {
+  const spaces = list("one", "app", "two", "x", space("far", { machine: "vps" }));
+  const facts = { one: linked("/r/.git"), app: main("/r/.git"), two: linked("/r/.git"), x: main("/x/.git"), far: linked("/r/.git") };
+  assert.deepEqual(withWorktrees("app", spaces, facts), ["app", "one", "two"]);
+  assert.deepEqual(withWorktrees("one", spaces, facts), ["one"]);
+  assert.deepEqual(withWorktrees("x", spaces, facts), ["x"]);
+  assert.deepEqual(withWorktrees("app", spaces, {}), ["app"], "git has not answered yet");
 });

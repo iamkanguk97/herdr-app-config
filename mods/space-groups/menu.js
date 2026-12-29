@@ -1,6 +1,6 @@
 // No herdr import: tests run this file under plain Node.
 
-import { parentsOf } from "./git.js";
+import { parentsOf, withWorktrees } from "./git.js";
 import { arrange, emptyGroups, locate } from "./order.js";
 import { folderLabel } from "./view.js";
 
@@ -40,7 +40,12 @@ export function menuItems(row, { spaces, groups, facts, machines }) {
   const parents = parentsOf(spaces, facts);
   const where = locate(arrange(spaces, groups, parents), row.id);
   if (!where) return [];
-  const rename = [{ action: "rename", label: "Rename" }];
+  // The popup has no git facts, so the item itself names the spaces it is for.
+  const mark = {
+    ...(row.aside ? { action: "bring-back", label: "Bring back" } : { action: "set-aside", label: "Set aside" }),
+    spaces: withWorktrees(row.id, spaces, facts),
+  };
+  const rename = [{ action: "rename", label: "Rename" }, mark];
   const worktree = [{ action: "new-worktree", label: "New worktree" }, { action: "open-worktree", label: "Open worktree" }];
   const close = [{ action: "close", label: "Close" }];
   if (row.child) return joined([rename, [...worktree, { action: "remove-worktree", label: "Remove worktree" }], close]);

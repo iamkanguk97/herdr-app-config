@@ -11,11 +11,9 @@ export const MENU_SEPARATOR = 9;
 export const MENU_PADDING = 4;
 // The person's default branch says nothing worth the room, as in the built-in view.
 const QUIET_BRANCHES = ["main", "master"];
-// The built-in view marks no space for working (the Agents view shows that); a folded group,
-// which hides its rows, shows working too.
-const DOT_STATUSES = ["blocked", "done"];
 const GROUP_DOT_STATUSES = ["blocked", "done", "working"];
 export const MARK_DARK = "#1f2329";
+export const ASIDE_OPACITY = 0.45;
 
 // Event sizes are window px; the 160 px rule is in layout px, which zoom scales.
 export function isRail(width, zoom) {
@@ -71,10 +69,6 @@ export function colorValue(value, theme) {
   if (typeof value !== "string") return null;
   if (/^ansi\d{1,2}$/.test(value)) return ANSI_SQUARES[value] ?? theme[value] ?? null;
   return /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(value) ? value : null;
-}
-
-export function statusKey(status) {
-  return DOT_STATUSES.includes(status) ? status : null;
 }
 
 export function groupStatusKey(status) {
@@ -169,6 +163,7 @@ export function actionFor(item, id) {
   if (item.action === "new-space-in" || item.action === "pick-space-in") return { run: [`space-groups.${item.action}:${item.group}`] };
   if (item.action === "rename") return { run: ["space.rename", { id }] };
   if (item.action === "close") return { run: ["space.close", { id }] };
+  if (item.action === "set-aside" || item.action === "bring-back") return { aside: item.action === "set-aside", spaces: item.spaces };
   const worktree = WORKTREE_ACTIONS[item.action];
   if (worktree) {
     const [width, height] = WORKTREE_SIZES[worktree];

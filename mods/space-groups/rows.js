@@ -19,7 +19,7 @@ export function mostUrgent(statuses) {
   return URGENCY.find((s) => statuses.includes(s)) ?? null;
 }
 
-export function buildRows({ spaces, groups, facts, colors, folded, machines }) {
+export function buildRows({ spaces, groups, facts, colors, folded, machines, aside = [] }) {
   const parents = parentsOf(spaces, facts);
   const byId = new Map(spaces.map((s) => [s.id, s]));
   const groupById = new Map(groups.map((x) => [x.id, x]));
@@ -33,7 +33,7 @@ export function buildRows({ spaces, groups, facts, colors, folded, machines }) {
       kind: "space", key: `space:${id}`, id, machine: s.machine, entry, name: s.name, mark: markFor(s.name),
       branch: f?.repo && f.branch !== undefined ? f.branch : s.branch, ahead: f?.ahead ?? null, behind: f?.behind ?? null, active: s.active, status: s.status,
       color: Object.hasOwn(colors, id) ? colors[id] : null, child, parent: child ? parents[id] : null,
-      group, groupColor: group === null ? null : groupById.get(group).color, draggable: !child,
+      group, groupColor: group === null ? null : groupById.get(group).color, draggable: !child, aside: aside.includes(id),
     };
   };
 

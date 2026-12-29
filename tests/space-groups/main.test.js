@@ -1,12 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { mount, ids } from "../fake/space-groups.js";
 import { host, reset } from "../fake/herdr.js";
 import { space, list } from "./fixtures.js";
 import { RETRY_AFTER } from "../../mods/space-groups/asking.js";
 import { BUDGET } from "../../mods/space-groups/order.js";
 import { listMenu, groupMenu } from "../../mods/space-groups/menu.js";
-import { menuSize, editorSize, LIST_WIDTH, MARK_DARK } from "../../mods/space-groups/view.js";
+import { menuSize, editorSize, LIST_WIDTH, MARK_DARK, ASIDE_OPACITY } from "../../mods/space-groups/view.js";
 import { element } from "../fake/gpui-kit.js";
 
 const GROUPS = "space-groups.groups";
@@ -62,6 +63,78 @@ test("mounted with a handful of spaces it draws each, with its group and its wor
   await view.advance(100);
   assert.deepEqual(rowIds(view), ["row:space:a", "row:space:d", "row:group:G", "row:space:b", "row:space:c", "row:space:e"]);
   assert.ok(view.find("line:space:b"), "a member carries the group's line");
+});
+
+test("a space row starts with its name, and only the rail, which shows no names, draws the letter mark", async () => {
+  scene(list(space("a", { name: "alpha" }), space("b", { name: "beta" }), space("w", { name: "tree" })), [{ id: "G", name: "Work", color: "blue", spaces: ["b"] }]);
+  repo("/work/a");
+  repo("/work/w", "/work/a/.git");
+  const view = mount();
+  await view.advance(100);
+  assert.deepEqual(texts(view.find("row:space:a")), ["alpha"]);
+  assert.deepEqual(texts(view.find("row:space:b")), ["beta"]);
+  await view.fire("space-groups", "on_size_change", { width: 120, height: 600 });
+  assert.deepEqual(texts(view.find("row:space:a")), ["A"]);
+  assert.deepEqual(texts(view.find("row:space:b")), ["B"]);
+});
+
+test("a space row starts with its agents' status: gray at rest, in the status color otherwise, and only work turns", async () => {
+  scene(list(
+    space("a", { status: "idle" }), space("w", { status: "blocked" }), space("b", { status: "working" }), space("c", { status: "done" }), "e",
+  ), [{ id: "G", name: "Work", color: "blue", spaces: ["b"] }]);
+  repo("/work/a");
+  repo("/work/w", "/work/a/.git");
+  const view = mount();
+  await view.advance(100);
+  const status = (id) => {
+    const [first] = below(view.find(`row:space:${id}`)).filter((el) => arg(el, "size") === 14);
+    return { src: first.src, color: arg(first, "text_color"), turns: arg(first, "spin") !== undefined };
+  };
+  const src = (name) => {
+    const path = `mods/space-groups/icons/${name}.svg`;
+    assert.ok(existsSync(new URL(`../../${path}`, import.meta.url)), path);
+    return path;
+  };
+  assert.deepEqual(status("a"), { src: src("idle"), color: "<dim>", turns: false });
+  assert.deepEqual(status("w"), { src: src("blocked"), color: "<blocked>", turns: false }, "a worktree shows its status too");
+  assert.deepEqual(status("b"), { src: src("working"), color: "<working>", turns: true }, "in a group as well");
+  assert.deepEqual(status("c"), { src: src("done"), color: "<done>", turns: false });
+  assert.deepEqual(status("e"), { src: src("terminal"), color: "<dim>", turns: false }, "without an agent it is a terminal");
+  const dots = ["a", "w", "b", "c", "e"].flatMap((id) => below(view.find(`row:space:${id}`)).filter((el) => arg(el, "size") === 6));
+  assert.deepEqual(dots, [], "the status is not repeated at the end of the row");
+});
+
+test("a line leads from a main checkout's status to each of its worktrees, and on past all but the last", async () => {
+  scene(list("a", "v", "w", "b", "c"), [{ id: "G", name: "Work", color: "blue", spaces: ["b"] }]);
+  repo("/work/a");
+  repo("/work/v", "/work/a/.git");
+  repo("/work/w", "/work/a/.git");
+  repo("/work/b");
+  repo("/work/c", "/work/b/.git");
+  const view = mount();
+  await view.advance(100);
+  assert.deepEqual(rowIds(view), ["row:space:a", "row:space:v", "row:space:w", "row:group:G", "row:space:b", "row:space:c"]);
+  const branches = ids(view.tree()).filter((id) => /^(branch|trunk):/.test(id));
+  assert.deepEqual(branches, ["branch:space:v", "trunk:space:v", "branch:space:w", "branch:space:c"]);
+  const middle = (id) => arg(view.find(`row:space:${id}`), "pl") + 7;
+  assert.equal(arg(view.find("branch:space:v"), "left"), middle("a"));
+  assert.equal(arg(view.find("trunk:space:v"), "left"), middle("a"));
+  assert.equal(arg(view.find("branch:space:c"), "left"), middle("b"));
+  const end = arg(view.find("branch:space:c"), "left") + arg(view.find("branch:space:c"), "w");
+  assert.ok(end < arg(view.find("row:space:c"), "pl"), "it stops short of the worktree's own icon");
+});
+
+test("a member's status is as far from the group's line as from its name, and a worktree sits further in", async () => {
+  scene(list("a", "b", "w"), [{ id: "G", name: "Work", color: "blue", spaces: ["b"] }]);
+  repo("/work/b");
+  repo("/work/w", "/work/b/.git");
+  const view = mount();
+  await view.advance(100);
+  const left = (id) => arg(view.find(id), "pl");
+  const line = view.find("line:space:b");
+  assert.equal(left("row:space:b") - (arg(line, "left") + arg(line, "w")), arg(view.find("row:space:b"), "gap"));
+  assert.ok(left("row:space:a") < left("row:space:b"));
+  assert.ok(left("row:space:b") < left("row:space:w"));
 });
 
 test("below 160 px it draws the rail, where rows cannot be dragged", async () => {
@@ -279,7 +352,7 @@ test("right-click on a space opens this mod's own menu as a popup with the row's
   assert.equal(spec.props.menu, "space");
   assert.equal(spec.props.id, "a");
   assert.deepEqual(spec.props.items.filter((x) => !x.separator).map((x) => x.label),
-    ["Rename", "Add to \"Blog\"", "New worktree", "Open worktree", "Close"]);
+    ["Rename", "Set aside", "Add to \"Blog\"", "New worktree", "Open worktree", "Close"]);
 });
 
 const FOLDER = "space-groups.folder";
@@ -502,7 +575,7 @@ test("a space dropped on an empty group comes to it, and the line is under the r
   await view.advance(50);
   await dragOnto(view, "space:a", "group:E", "upper", null);
   const line = view.find("drop:group:E");
-  assert.ok(line.calls.some(([k]) => k === "bottom") && line.calls.some(([k, v]) => k === "left" && v === 18));
+  assert.ok(line.calls.some(([k]) => k === "bottom") && line.calls.some(([k, v]) => k === "left" && v === 12));
   await view.fire("rows", "on_window_mouse_up", "left", { position: { x: 40, y: 10 }, local_position: { x: 40, y: 10 }, bounds: ROWS_BOX });
   await view.advance(2000);
   assert.deepEqual(host.shared[GROUPS], [{ id: "E", name: "E", color: "red", spaces: ["a"] }]);
@@ -932,10 +1005,10 @@ test("the detail names the branch git gives for the space's folder, even when He
   host.git["/work/a"].branch = ok("adaptive\n");
   const view = mount();
   await view.advance(100);
-  assert.deepEqual(texts(view.find("row:space:a")), ["A", "a", "adaptive", "↓24"]);
+  assert.deepEqual(texts(view.find("row:space:a")), ["a", "adaptive", "↓24"]);
   host.git["/work/a"].branch = { code: 1, stdout: "", stderr: "" };
   await view.advance(30_000);
-  assert.deepEqual(texts(view.find("row:space:a")), ["A", "a", "(detached)", "↓24"]);
+  assert.deepEqual(texts(view.find("row:space:a")), ["a", "(detached)", "↓24"]);
 });
 
 test("a grouped worktree that becomes a child of a newly opened main checkout keeps its group, and is back in it when that closes", async () => {
@@ -1151,4 +1224,221 @@ test("a group dragged across an empty one leaves the empty one next to the space
   await dragOnto(view, "group:G", "space:b", "upper");
   await view.advance(2000);
   assert.deepEqual(rowIds(view), ["row:group:G", "row:space:x", "row:space:y", "row:space:z", "row:space:b", "row:group:E"]);
+});
+
+const ASIDE = "space-groups.aside";
+const agent = (pane, spaceId, status) => ({ pane, space: spaceId, status });
+const fades = (el) => arg(el, "opacity") === ASIDE_OPACITY;
+const iconOf = (view, id) => below(view.find(`row:space:${id}`)).find((el) => arg(el, "size") === 14);
+
+async function agentsBecome(view, agents) {
+  host.agents = agents;
+  host.changed();
+  await view.advance(10);
+}
+
+test("a space set aside is drawn faded: its icon, its name, its branch and its counts, and no other row", async () => {
+  scene(list(space("a", { status: "idle" }), space("b", { status: "idle" })));
+  host.shared[ASIDE] = ["a"];
+  for (const folder of ["/work/a", "/work/b"]) {
+    repo(folder, `${folder}/.git`, "2\t1");
+    host.git[folder].branch = ok("fix/login\n");
+  }
+  const view = mount();
+  await view.advance(100);
+  const row = view.find("row:space:a");
+  assert.deepEqual(texts(row), ["a", "fix/login", "↑2", "↓1"]);
+  for (const text of texts(row)) assert.ok(fades(holding(row, text)), text);
+  assert.ok(fades(iconOf(view, "a")), "the icon of a space at rest");
+  assert.equal(arg(row, "opacity"), undefined, "the row itself keeps its ground and its group line");
+  const other = view.find("row:space:b");
+  assert.deepEqual([other, ...below(other)].filter((el) => arg(el, "opacity") !== undefined), []);
+});
+
+test("a space set aside keeps its icon at full strength while its agent asks or is done", async () => {
+  scene(list(space("a", { status: "blocked" }), space("b", { status: "done" }), space("c", { status: "working" }), "d"));
+  host.shared[ASIDE] = ["a", "b", "c", "d"];
+  const view = mount();
+  await view.advance(100);
+  assert.deepEqual(["a", "b", "c", "d"].map((id) => fades(iconOf(view, id))), [false, false, true, true]);
+  for (const id of ["a", "b", "c", "d"]) assert.ok(fades(holding(view.find(`row:space:${id}`), id)), `the name of ${id}`);
+});
+
+test("in the rail the mark of a space set aside fades", async () => {
+  scene(list(space("a", { name: "alpha" }), space("b", { name: "beta" })));
+  host.shared[ASIDE] = ["b"];
+  const view = mount();
+  await view.advance(100);
+  await view.fire("space-groups", "on_size_change", { width: 120, height: 600 });
+  const tile = (id, letter) => holding(view.find(`row:space:${id}`), letter);
+  assert.equal(arg(tile("a", "A"), "opacity"), undefined);
+  assert.ok(fades(tile("b", "B")));
+});
+
+test("the row's menu offers Set aside, and Bring back once the space is set aside", async () => {
+  scene(list("a", "b"));
+  host.shared[ASIDE] = ["b"];
+  const view = mount();
+  await view.advance(50);
+  const second = async (id) => {
+    host.overlays.length = 0;
+    await view.fire(`row:space:${id}`, "on_mouse_down", "right", { position: { x: 40, y: 20 } });
+    return host.overlays[0].props.items[1];
+  };
+  assert.deepEqual(await second("a"), { action: "set-aside", label: "Set aside", spaces: ["a"] });
+  assert.deepEqual(await second("b"), { action: "bring-back", label: "Bring back", spaces: ["b"] });
+});
+
+test("the menu's Set aside and Bring back store the mark, and write nothing when it is already so", async () => {
+  scene(list("a", "b"));
+  const items = [{ action: "set-aside", label: "Set aside", spaces: ["a"] }, { action: "bring-back", label: "Bring back", spaces: ["a"] }];
+  const view = await popup({ menu: "space", id: "a", items });
+  await view.fire("item:0", "on_click", {});
+  assert.deepEqual(host.shared[ASIDE], ["a"]);
+  await view.fire("item:0", "on_click", {});
+  assert.equal(writesOf(ASIDE).length, 1);
+  await view.fire("item:1", "on_click", {});
+  assert.deepEqual(host.shared[ASIDE], []);
+  assert.deepEqual(host.runs, [], "no space is selected, closed or moved");
+  assert.deepEqual(host.closed, ["o-self", "o-self", "o-self"]);
+});
+
+test("the set-aside command flips the shown space and stays in it; without a shown space it writes nothing", async () => {
+  scene(list("a", space("b", { active: true })));
+  const view = mount();
+  await view.advance(50);
+  await command(view, "set-aside");
+  assert.deepEqual(host.shared[ASIDE], ["b"]);
+  assert.ok(fades(holding(view.find("row:space:b"), "b")));
+  await command(view, "set-aside");
+  assert.deepEqual(host.shared[ASIDE], []);
+  assert.deepEqual(host.runs.filter(([name]) => name !== "space.move"), []);
+  host.spaces = list("a", "b");
+  host.changed();
+  await view.advance(10);
+  const before = host.writes.length;
+  await command(view, "set-aside");
+  assert.equal(host.writes.length, before);
+});
+
+// a is the main checkout of v and w; b is on its own.
+async function withTrees(active, aside) {
+  scene(["a", "v", "b", "w"].map((id, i) => space(id, { index: i + 1, active: id === active })));
+  repo("/work/a");
+  repo("/work/v", "/work/a/.git");
+  repo("/work/w", "/work/a/.git");
+  repo("/work/b");
+  host.shared[ASIDE] = aside;
+  const view = mount();
+  await view.advance(100);
+  return view;
+}
+
+test("the menu's Set aside on a main checkout covers its worktrees and no other space, and so does Bring back", async () => {
+  const view = await withTrees("b", ["w"]);
+  const pick = async (id) => {
+    host.overlays.length = 0;
+    await view.fire(`row:space:${id}`, "on_mouse_down", "right", { position: { x: 40, y: 20 } });
+    const redrawList = host.changed;
+    const menu = await popup(host.overlays[0].props);
+    await menu.fire("item:1", "on_click", {});
+    host.changed = redrawList;
+    host.changed();
+    await view.advance(10);
+  };
+  await pick("a");
+  assert.deepEqual([...host.shared[ASIDE]].sort(), ["a", "v", "w"]);
+  for (const id of ["a", "v", "w"]) assert.ok(fades(holding(view.find(`row:space:${id}`), id)), id);
+  await pick("v");
+  assert.deepEqual([...host.shared[ASIDE]].sort(), ["a", "w"], "a worktree comes back alone");
+  await pick("a");
+  assert.deepEqual(host.shared[ASIDE], []);
+});
+
+test("the set-aside command in a main checkout covers its worktrees, and in a worktree only that one", async () => {
+  const view = await withTrees("a", ["w"]);
+  await command(view, "set-aside");
+  assert.deepEqual([...host.shared[ASIDE]].sort(), ["a", "v", "w"]);
+  assert.equal(writesOf(ASIDE).length, 1);
+  await command(view, "set-aside");
+  assert.deepEqual(host.shared[ASIDE], []);
+  const other = await withTrees("v", []);
+  await command(other, "set-aside");
+  assert.deepEqual(host.shared[ASIDE], ["v"]);
+});
+
+test("new work for an agent in a worktree brings back that worktree alone, and a worktree opened later is not set aside", async () => {
+  const view = await withTrees("b", ["a", "v", "w"]);
+  await agentsBecome(view, [agent("p1", "a", "idle"), agent("p2", "v", "idle")]);
+  await agentsBecome(view, [agent("p1", "a", "idle"), agent("p2", "v", "working")]);
+  assert.deepEqual(host.shared[ASIDE], ["a", "w"]);
+  repo("/work/n", "/work/a/.git");
+  host.spaces = [...host.spaces, space("n", { index: 5 })];
+  host.changed();
+  await view.advance(100);
+  assert.ok(view.find("branch:space:n"), "it hangs from the main checkout");
+  assert.deepEqual(host.shared[ASIDE], ["a", "w"]);
+});
+
+test("a space set aside comes back when one of its agents is given new work", async () => {
+  scene(list("a", "b", "c"));
+  host.shared[ASIDE] = ["a", "b", "c"];
+  host.agents = [agent("p1", "a", "idle"), agent("p2", "b", "done"), agent("p3", "c", "idle")];
+  const view = mount();
+  await view.advance(50);
+  assert.equal(writesOf(ASIDE).length, 0);
+  await agentsBecome(view, [agent("p1", "a", "working"), agent("p2", "b", "done"), agent("p3", "c", "idle")]);
+  assert.deepEqual(host.shared[ASIDE], ["b", "c"]);
+  await agentsBecome(view, [agent("p1", "a", "working"), agent("p2", "b", "working"), agent("p3", "c", "idle")]);
+  assert.deepEqual(host.shared[ASIDE], ["c"]);
+  assert.equal(arg(holding(view.find("row:space:a"), "a"), "opacity"), undefined);
+});
+
+test("a space set aside stays so through an answer, through work that was under way, and when its work ends", async () => {
+  scene(list("a", "b", "c"));
+  host.shared[ASIDE] = ["a", "b", "c"];
+  host.agents = [agent("p1", "a", "blocked"), agent("p2", "b", "working")];
+  const view = mount();
+  await view.advance(50);
+  await agentsBecome(view, [agent("p1", "a", "working"), agent("p2", "b", "working"), agent("p3", "c", "working")]);
+  await agentsBecome(view, [agent("p1", "a", "done"), agent("p2", "b", "idle"), agent("p3", "c", "blocked")]);
+  await agentsBecome(view, [agent("p1", "a", "idle"), agent("p2", "b", "idle"), agent("p3", "c", "working")]);
+  assert.equal(writesOf(ASIDE).length, 0);
+});
+
+test("new work for one agent brings its space back though another agent there is blocked, and touches no other space", async () => {
+  scene(list("a", "b"));
+  host.shared[ASIDE] = ["a", "b"];
+  host.agents = [agent("p1", "a", "blocked"), agent("p2", "a", "idle"), agent("p3", "b", "idle")];
+  const view = mount();
+  await view.advance(50);
+  await agentsBecome(view, [agent("p1", "a", "blocked"), agent("p2", "a", "working"), agent("p3", "b", "idle")]);
+  assert.deepEqual(host.shared[ASIDE], ["b"]);
+});
+
+test("a closed space is taken out of the spaces set aside, but none while another machine is still loading", async () => {
+  scene(list("a", "b"));
+  host.shared[ASIDE] = ["a", "b", "v"];
+  host.machines = [{ name: null, layout: "ready" }, { name: "vps", layout: "loading" }];
+  const view = mount();
+  await view.advance(50);
+  assert.equal(writesOf(ASIDE).length, 0);
+  host.machines = [{ name: null, layout: "ready" }, { name: "vps", layout: "ready" }];
+  host.spaces = list("a", "b", space("v", { machine: "vps" }));
+  host.changed();
+  await view.advance(50);
+  assert.equal(writesOf(ASIDE).length, 0);
+  host.spaces = list("b", space("v", { machine: "vps" }));
+  host.changed();
+  await view.advance(50);
+  assert.deepEqual(host.shared[ASIDE], ["b", "v"]);
+});
+
+test("a garbage value for the spaces set aside is read as none, and is not written over", async () => {
+  scene(list("a"));
+  host.shared[ASIDE] = { a: true };
+  const view = mount();
+  await view.advance(100);
+  assert.equal(arg(holding(view.find("row:space:a"), "a"), "opacity"), undefined);
+  assert.equal(writesOf(ASIDE).length, 0);
 });

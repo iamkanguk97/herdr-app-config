@@ -11,6 +11,7 @@ export function reset(options) {
     theme: {},
     windowJson: JSON.stringify({ bounds: [0, 0, 1512, 949] }),
     spaces: [],
+    agents: [],
     machines: [{ name: null, layout: "ready" }],
     panes: [],
     props: undefined,
@@ -76,6 +77,7 @@ export const window = () => host.window;
 export const readTextFile = async () => host.windowJson;
 export const appHome = () => "/herdr";
 export const spaces = () => host.spaces;
+export const agents = () => host.agents;
 export const machines = () => host.machines;
 export const panes = () => host.panes;
 export const focused = () => host.focused;

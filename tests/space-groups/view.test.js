@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  isRail, pastSlop, halfOf, within, gitFolder, factsKey, repoName, detailParts, colorValue, statusKey,
+  isRail, pastSlop, halfOf, within, gitFolder, factsKey, repoName, detailParts, colorValue,
   activeRowIndex, lineEdge, menuSize, MENU_WIDTH, dueIn, actionFor, readFolder, folderLabel, restoreTarget, isDraggedRow,
   groupStatusKey, markInk, MARK_DARK, ungroupLabel, inkOn, blend, editorSize, madeSpace,
 } from "../../mods/space-groups/view.js";
@@ -110,14 +110,6 @@ test("a stored color is an ansi name or #rrggbb; anything else is no color", () 
   assert.equal(colorValue(null, theme), null);
 });
 
-test("a space row's dot shows blocked and done, not working, as the built-in view does", () => {
-  assert.equal(statusKey("blocked"), "blocked");
-  assert.equal(statusKey("done"), "done");
-  assert.equal(statusKey("working"), null);
-  assert.equal(statusKey("idle"), null);
-  assert.equal(statusKey(null), null);
-});
-
 test("a folded group's dot shows its most urgent status, working included", () => {
   assert.equal(groupStatusKey("blocked"), "blocked");
   assert.equal(groupStatusKey("done"), "done");
@@ -215,6 +207,8 @@ test("each menu action becomes its command, the worktree dialog, or a group chan
   });
   assert.deepEqual(actionFor({ action: "add-to-group", group: "g2" }, "s1"), { groups: "add", group: "g2" });
   assert.deepEqual(actionFor({ action: "remove-from-group" }, "s1"), { groups: "remove" });
+  assert.deepEqual(actionFor({ action: "set-aside", spaces: ["s1", "s2"] }, "s1"), { aside: true, spaces: ["s1", "s2"] });
+  assert.deepEqual(actionFor({ action: "bring-back", spaces: ["s1"] }, "s1"), { aside: false, spaces: ["s1"] });
   assert.equal(actionFor({ action: "nonsense" }, "s1"), null);
 });
 

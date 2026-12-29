@@ -62,14 +62,20 @@ test("one row per space with what the row shows", () => {
     {
       kind: "space", key: "space:a", id: "a", machine: null, entry: 0, name: "alpha", mark: "A", branch: "main",
       ahead: 2, behind: 0, active: true, status: "working", color: "#112233", child: false, parent: null,
-      group: null, groupColor: null, draggable: true,
+      group: null, groupColor: null, draggable: true, aside: false,
     },
     {
       kind: "space", key: "space:b", id: "b", machine: null, entry: 1, name: "beta", mark: "B", branch: null,
       ahead: null, behind: null, active: false, status: null, color: "ansi4", child: false, parent: null,
-      group: null, groupColor: null, draggable: true,
+      group: null, groupColor: null, draggable: true, aside: false,
     },
   ]);
+});
+
+test("a space row says whether its space is set aside, a worktree child by its own id", () => {
+  const out = rows(HIDDEN, { facts: HIDDEN_FACTS, aside: ["feat", "gone"] });
+  assert.deepEqual(out.map((r) => [r.id, r.aside]), [["app", false], ["feat", true], ["x", false]]);
+  assert.deepEqual(rows(HIDDEN, { facts: HIDDEN_FACTS }).map((r) => r.aside), [false, false, false]);
 });
 
 test("ahead and behind are null while git facts are unknown, and a missing color is null", () => {
