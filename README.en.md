@@ -31,7 +31,7 @@ In the `seasons-lab` layout the `space-groups` mod draws the Spaces list in plac
 - **Make a new space in a group**: right-click the group's row and choose `New space` or `New space in folder…`. The new space is the last one in the group, and a folded group unfolds.
 - **Fold**: click the group's row, and click again to unfold. A folded group shows how many spaces it holds, and a dot if an agent inside is working, has finished or is waiting for you.
 - **Reorder**: drag a space or a group. Esc cancels the drag.
-- **Status icons**: the icon before a space's name shows what its agents are doing. A gear means working, a speech bubble with a question mark means waiting for you, a check badge means finished while you were not looking, and Zz means idle. `>_` means a terminal with no agent. With several agents, only the most urgent status shows.
+- **Status icons**: the icon before a space's name shows what its agents are doing. A gear means working, a speech bubble with a question mark means waiting for you, a colored check badge means finished while you were not looking, a gray one means finished and already seen, and Zz means idle. The gray badge turns to Zz after an hour, which you can change in the [options](#options). `>_` means a terminal with no agent. With several agents, only the most urgent status shows.
 - **Git worktrees**: a space opened in a worktree is indented under the space of its main checkout, while that one is open.
 - **Set aside**: right-click a space you do not need for now and choose `Set aside`, and its row fades. `Bring back` undoes it, and so does giving an agent there new work. The icon does not fade while an agent is waiting for you or has finished while you were not looking. On a main checkout's space, both also cover the spaces of its worktrees. To use a key, add a line such as `"cmd-shift-m": "space-groups.set-aside"` under `layout:seasons-lab` in `keys.json`. While the sidebar is hidden, that key does nothing and new work does not bring a space back.
 - **Branches**: beside each space are its branch and how many commits it is ahead of or behind the remote (↑↓). `main` and `master` are not named.
@@ -92,10 +92,12 @@ In Herdr's Settings (`cmd-,`) > Look, in the layout's card at the top. A choice 
 | Season | `--season` | `auto`, `spring`, `summer`, `autumn`, `winter` | `auto` |
 | Seasonal colors | `--season-colors` | `on`, `off` | `on` |
 | Seasonal effect | `--effects` | `off`, `light`, `normal`, `heavy` | `off` |
+| Finished mark | `--finished-mark` | `off`, `30m`, `1h` | `1h` |
 
 - **Season**: which season to show. `auto` follows the month on the computer's clock and looks again every hour.
 - **Seasonal colors**: on, the season's light and dark themes are applied when the season changes. Off brings back the themes from before, except a side you changed yourself in the meantime.
 - **Seasonal effect**: how much drifts over the window. `light` is half of `normal`, `heavy` twice. It starts `off` because of the cost below.
+- **Finished mark**: how long the gray check badge stays after you have seen that an agent finished. `off` shows Zz as soon as you look. If you looked while the sidebar was hidden, the mod cannot tell when, so it counts from when the agent finished.
 
 ## What the effects cost
 
@@ -130,7 +132,7 @@ It removes only the files listed in `.herdr-app-config.files`, after switching t
 
 - your choices in `settings.json`, and `settings.json.bak`
 - what Herdr saved: the layout's state in `layouts/.state/`, and `seasons.current` and `seasons.applied` in `shared.json`
-- space groups: `space-groups.groups` (the groups), `space-groups.folder` (the default folder) and `space-groups.aside` (the spaces set aside) in `shared.json`, and `data/space-groups/` (which groups are folded)
+- space groups: `space-groups.groups` (the groups), `space-groups.folder` (the default folder) and `space-groups.aside` (the spaces set aside) in `shared.json`, and `data/space-groups/` (which groups are folded, and when you saw that an agent finished)
 
 ## Development
 
@@ -153,6 +155,7 @@ herdr-app check mods/space-groups
 | `mods/space-groups/drop.js` | decides where a dragged row lands and where an empty group stays |
 | `mods/space-groups/git.js`, `asking.js` | ask git about repositories, worktrees and branches |
 | `mods/space-groups/aside.js` | keeps which spaces are set aside and decides when one comes back |
+| `mods/space-groups/finished.js` | remembers when you saw that an agent finished, and decides how long the gray badge shows |
 | `mods/space-groups/rows.js`, `view.js`, `menu.js`, `fold.js`, `colors.js` | the list's rows, how they look, menus, folding and colors |
 | `mods/space-groups/main.js` | connects these to Herdr and draws the list |
 

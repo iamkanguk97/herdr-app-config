@@ -37,6 +37,27 @@ const holding = (el, text) => below(el).find((kid) => kid.kids.includes(text));
 const ROWS_BOX = { x: 0, y: 36, width: 240, height: 400 };
 const ROW_BOX = { x: 8, y: 0, width: 224, height: 30 };
 
+const HOUR = 3_600_000;
+const iconSrc = (name) => {
+  const path = `mods/space-groups/icons/${name}.svg`;
+  assert.ok(existsSync(new URL(`../../${path}`, import.meta.url)), path);
+  return path;
+};
+const statusOf = (view, id) => {
+  const [first] = below(view.find(`row:space:${id}`)).filter((el) => arg(el, "size") === 14);
+  return { src: first.src, color: arg(first, "text_color"), turns: arg(first, "spin") !== undefined };
+};
+const UNSEEN = { src: iconSrc("done"), color: "<done>", turns: false };
+const SEEN = { src: iconSrc("done"), color: "<dim>", turns: false };
+const RESTING = { src: iconSrc("idle"), color: "<dim>", turns: false };
+
+// One space "a" whose only agent changed to `status` at `since`.
+function report(status, since = Date.now()) {
+  host.spaces = list(space("a", { status }));
+  host.agents = [{ pane: "p", space: "a", status, since }];
+  host.changed();
+}
+
 function scene(spaces, groups) {
   reset({});
   localStorage.clear();
@@ -86,15 +107,8 @@ test("a space row starts with its agents' status: gray at rest, in the status co
   repo("/work/w", "/work/a/.git");
   const view = mount();
   await view.advance(100);
-  const status = (id) => {
-    const [first] = below(view.find(`row:space:${id}`)).filter((el) => arg(el, "size") === 14);
-    return { src: first.src, color: arg(first, "text_color"), turns: arg(first, "spin") !== undefined };
-  };
-  const src = (name) => {
-    const path = `mods/space-groups/icons/${name}.svg`;
-    assert.ok(existsSync(new URL(`../../${path}`, import.meta.url)), path);
-    return path;
-  };
+  const status = (id) => statusOf(view, id);
+  const src = iconSrc;
   assert.deepEqual(status("a"), { src: src("idle"), color: "<dim>", turns: false });
   assert.deepEqual(status("w"), { src: src("blocked"), color: "<blocked>", turns: false }, "a worktree shows its status too");
   assert.deepEqual(status("b"), { src: src("working"), color: "<working>", turns: true }, "in a group as well");
@@ -102,6 +116,65 @@ test("a space row starts with its agents' status: gray at rest, in the status co
   assert.deepEqual(status("e"), { src: src("terminal"), color: "<dim>", turns: false }, "without an agent it is a terminal");
   const dots = ["a", "w", "b", "c", "e"].flatMap((id) => below(view.find(`row:space:${id}`)).filter((el) => arg(el, "size") === 6));
   assert.deepEqual(dots, [], "the status is not repeated at the end of the row");
+});
+
+test("finished work the person has looked at keeps its badge in gray for an hour, then the space is at rest", async () => {
+  scene([]);
+  report("done", Date.now() - 5 * HOUR);
+  const view = mount();
+  await view.advance(100);
+  assert.deepEqual(statusOf(view, "a"), UNSEEN);
+  report("idle", Date.now() - 5 * HOUR);
+  view.render();
+  assert.deepEqual(statusOf(view, "a"), SEEN, "at once, with no rest in between");
+  await view.advance(HOUR - 1000);
+  assert.deepEqual(statusOf(view, "a"), SEEN);
+  await view.advance(2000);
+  assert.deepEqual(statusOf(view, "a"), RESTING);
+});
+
+test("the layout's option sets how long the gray badge stays, and a change applies at once", async () => {
+  scene([]);
+  host.options = { finished_mark: "30m" };
+  report("working");
+  const view = mount();
+  await view.advance(100);
+  report("idle");
+  await view.advance(HOUR / 4);
+  assert.deepEqual(statusOf(view, "a"), SEEN);
+  host.options = { finished_mark: "off" };
+  host.changed();
+  await view.advance(100);
+  assert.deepEqual(statusOf(view, "a"), RESTING);
+  host.options = { finished_mark: "30m" };
+  host.changed();
+  await view.advance(HOUR / 4 - 1000);
+  assert.deepEqual(statusOf(view, "a"), SEEN);
+  await view.advance(2000);
+  assert.deepEqual(statusOf(view, "a"), RESTING);
+});
+
+test("the gray badge is still there after the sidebar was hidden, with the time it had left", async () => {
+  scene([]);
+  report("done", Date.now() - 5 * HOUR);
+  const before = mount();
+  await before.advance(100);
+  report("idle", Date.now() - 5 * HOUR);
+  await before.advance(HOUR / 2);
+  const view = mount();
+  await view.advance(100);
+  assert.deepEqual(statusOf(view, "a"), SEEN);
+  await view.advance(HOUR / 2);
+  assert.deepEqual(statusOf(view, "a"), RESTING);
+});
+
+test("an agent started while the list is shown is at rest until it has finished something", async () => {
+  scene(list("a"));
+  const view = mount();
+  await view.advance(100);
+  report("idle");
+  await view.advance(100);
+  assert.deepEqual(statusOf(view, "a"), RESTING);
 });
 
 test("a line leads from a main checkout's status to each of its worktrees, and on past all but the last", async () => {

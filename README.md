@@ -31,7 +31,7 @@
 - **그룹에 새 space 만들기**: 그룹 줄을 오른쪽 클릭하고 `New space`나 `New space in folder…`를 고릅니다. 새 space는 그룹의 맨 아래에 들어가고, 접힌 그룹은 펼쳐집니다.
 - **접기**: 그룹 줄을 누르면 접히고 다시 누르면 펼쳐집니다. 접힌 그룹에는 space 수가 보입니다. 안에 일하는 중이거나 끝났거나 답을 기다리는 에이전트가 있으면 점도 보입니다.
 - **순서 바꾸기**: space나 그룹을 끌어서 옮깁니다. 끄는 동안 Esc를 누르면 취소됩니다.
-- **상태 아이콘**: space 이름 앞의 아이콘이 에이전트의 상태를 보여 줍니다. 톱니바퀴는 작업 중, 물음표 말풍선은 답을 기다리는 중, 체크 배지는 안 보는 사이에 끝난 것, Zz는 쉬는 중입니다. `>_`는 에이전트 없이 터미널만 있다는 뜻입니다. 에이전트가 여럿이면 가장 급한 상태 하나만 보입니다.
+- **상태 아이콘**: space 이름 앞의 아이콘이 에이전트의 상태를 보여 줍니다. 톱니바퀴는 작업 중, 물음표 말풍선은 답을 기다리는 중, 색 있는 체크 배지는 안 보는 사이에 끝난 것, 회색 체크 배지는 끝난 것을 이미 본 것, Zz는 쉬는 중입니다. 회색 체크 배지는 한 시간 뒤에 Zz로 바뀝니다. 이 시간은 [옵션](#옵션)에서 바꿀 수 있습니다. `>_`는 에이전트 없이 터미널만 있다는 뜻입니다. 에이전트가 여럿이면 가장 급한 상태 하나만 보입니다.
 - **git worktree**: worktree에서 연 space는 원래 저장소의 space가 열려 있으면 그 아래에 들여서 보여 줍니다.
 - **치워 두기**: 당장 볼 일이 없는 space를 오른쪽 클릭하고 `Set aside`를 고르면 흐려집니다. `Bring back`을 고르거나 그 space의 에이전트에게 새 일을 맡기면 돌아옵니다. 에이전트가 답을 기다리거나 안 보는 사이에 끝났으면 아이콘은 흐려지지 않습니다. 원래 저장소의 space에서 고르면 그 아래 worktree의 space도 함께 바뀝니다. 키를 쓰려면 `keys.json`의 `layout:seasons-lab`에 `"cmd-shift-m": "space-groups.set-aside"`처럼 적습니다. 사이드바를 숨긴 동안에는 이 키가 듣지 않고, 새 일을 맡겨도 돌아오지 않습니다.
 - **브랜치**: space 옆에 브랜치 이름과, 원격보다 앞서거나 뒤처진 커밋 수(↑↓)를 보여 줍니다. `main`과 `master`는 이름을 생략합니다.
@@ -92,10 +92,12 @@ Herdr의 Settings(`cmd-,`) > Look 맨 위에 있는 레이아웃 카드에서 �
 | Season | `--season` | `auto`, `spring`, `summer`, `autumn`, `winter` | `auto` |
 | Seasonal colors | `--season-colors` | `on`, `off` | `on` |
 | Seasonal effect | `--effects` | `off`, `light`, `normal`, `heavy` | `off` |
+| Finished mark | `--finished-mark` | `off`, `30m`, `1h` | `1h` |
 
 - **Season**: 어느 계절로 보일지 고릅니다. `auto`는 컴퓨터 시계의 달을 따르고 한 시간마다 확인합니다.
 - **Seasonal colors**: 켜면 계절이 바뀔 때 그 계절의 라이트 테마와 다크 테마를 적용합니다. 끄면 켜기 전에 쓰던 테마로 돌려놓습니다. 켜 둔 동안 직접 바꾼 쪽은 그대로 둡니다.
 - **Seasonal effect**: 창 위에 떠다니는 양입니다. `light`는 `normal`의 절반, `heavy`는 두 배입니다. 아래의 비용 때문에 기본값은 `off`입니다.
+- **Finished mark**: 에이전트가 끝난 것을 본 뒤 회색 체크 배지를 얼마나 남겨 둘지 고릅니다. `off`면 보는 즉시 Zz로 바뀝니다. 사이드바를 숨긴 동안 본 것은 언제 봤는지 알 수 없어서 에이전트가 끝난 시각부터 셉니다.
 
 ## 계절 효과의 비용
 
@@ -130,7 +132,7 @@ curl -fsSL https://raw.githubusercontent.com/iamkanguk97/herdr-app-config/main/u
 
 - `settings.json`에 저장된 선택과 `settings.json.bak`
 - Herdr가 저장해 둔 상태: `layouts/.state/`의 레이아웃 상태, `shared.json`의 `seasons.current`와 `seasons.applied`
-- Space 그룹: `shared.json`의 `space-groups.groups`(그룹), `space-groups.folder`(기본 폴더), `space-groups.aside`(치워 둔 space), `data/space-groups/`(접어 둔 그룹)
+- Space 그룹: `shared.json`의 `space-groups.groups`(그룹), `space-groups.folder`(기본 폴더), `space-groups.aside`(치워 둔 space), `data/space-groups/`(접어 둔 그룹, 끝난 것을 본 시각)
 
 ## 개발
 
@@ -153,6 +155,7 @@ herdr-app check mods/space-groups
 | `mods/space-groups/drop.js` | 끌어다 놓은 것이 어디로 가는지, 빈 그룹이 어디에 남는지 정합니다 |
 | `mods/space-groups/git.js`, `asking.js` | 저장소, worktree, 브랜치를 git에 묻습니다 |
 | `mods/space-groups/aside.js` | 치워 둔 space를 기억하고 언제 되돌릴지 정합니다 |
+| `mods/space-groups/finished.js` | 끝난 것을 언제 봤는지 기억하고 회색 체크 배지를 언제까지 보일지 정합니다 |
 | `mods/space-groups/rows.js`, `view.js`, `menu.js`, `fold.js`, `colors.js` | 목록의 줄, 표시, 메뉴, 접힘, 색을 정합니다 |
 | `mods/space-groups/main.js` | 위의 것들을 Herdr에 연결하고 목록을 그립니다 |
 

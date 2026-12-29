@@ -2,7 +2,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle, InputState, Input } from "gpui-base";
 import {
   spaces, machines, panes, agents, theme, settings, shared, setShared, run, exec, checking, props, openOverlay, closeOverlay,
-  window, focused, home, nextCommand, notify, pickFolder,
+  window, focused, home, nextCommand, notify, pickFolder, layoutOptions,
 } from "herdr";
 import { GIT_ARGS, REJECTED, withCounts, withBranch, withWorktrees, listed, settled } from "./git.js";
 import {
@@ -16,6 +16,7 @@ import { SYNC_START, syncMoves, inOrder } from "./order.js";
 import { buildRows } from "./rows.js";
 import { dropAt, claimSeats, pinEmpty } from "./drop.js";
 import { FOLD_KEYS, readFolded, toggleFold, activeId, followActive, existingFolds } from "./fold.js";
+import { FINISHED_KEY, periodOf, readFinished, noteAgents, recentlyFinished } from "./finished.js";
 import { spaceColors } from "./colors.js";
 import { menuItems, listMenu, groupMenu } from "./menu.js";
 import { readAside, setAside, pruneAside, agentStatuses, resumed, fadesIcon } from "./aside.js";
@@ -44,8 +45,10 @@ const INSET = 4;
 const STATUS_SIZE = 14;
 // Leaves room for the line from the main checkout before a worktree's own status.
 const CHILD_INSET = 20;
-// Most spaces are at rest most of the time, so only the other statuses get a color.
-const STATUS_COLORS = { blocked: "blocked", done: "done", working: "working", idle: "dim" };
+// Icon and color. Color asks for a look, so finished work already looked at and rest have none.
+const STATUS_ICONS = {
+  blocked: ["blocked", "blocked"], done: ["done", "done"], working: ["working", "working"], finished: ["done", "dim"], idle: ["idle", "dim"],
+};
 const MACHINE_H = 26;
 const RAIL_BAR_H = 12;
 const WATCH = 250;
@@ -75,6 +78,10 @@ export default class SpaceGroups extends View {
       groups: readFolded(localStorage.getItem(FOLD_KEYS.groups)),
       machines: readFolded(localStorage.getItem(FOLD_KEYS.machines)),
     };
+    this.finished = readFinished(localStorage.getItem(FINISHED_KEY));
+    this.watching = false;
+    this.fadeAt = null;
+    this.fadeTask = null;
     this.opened = new Set();
     this.previous = undefined;
     this.scrolledTo = undefined;
@@ -181,7 +188,17 @@ export default class SpaceGroups extends View {
     const { colors } = spaceColors(shared(COLORS_KEY), all, ms);
     const aside = readAside(shared(ASIDE_KEY));
     const rows = buildRows({ spaces: shown, groups, facts: this.facts, colors, folded: this.folded, machines: ms, aside });
-    return { shown, groups, machines: ms, rows, byId: new Map(all.map((s) => [s.id, s])) };
+    const finished = this.recent(this.noted(all, ms)).spaces;
+    return { shown, groups, machines: ms, rows, finished, byId: new Map(all.map((s) => [s.id, s])) };
+  }
+
+  // Rendering reads this too, before reconcile() keeps it, so a space never shows Zz for a moment in between.
+  noted(all, ms) {
+    return noteAgents({ records: this.finished, agents: agents(), watching: this.watching, complete: listed(all, ms), now: Date.now() });
+  }
+
+  recent(records) {
+    return recentlyFinished({ records, agents: agents(), period: periodOf(layoutOptions()), now: Date.now() });
   }
 
   // Shared writes, commands and timers run here, after render, never inside it.
@@ -198,6 +215,7 @@ export default class SpaceGroups extends View {
     const ms = machines();
     let redraw = false;
     this.askGit(cx, all, ms);
+    this.keepFinished(cx, all, ms);
 
     const colors = spaceColors(shared(COLORS_KEY), all, ms);
     if (colors.changed) setShared(COLORS_KEY, colors.colors);
@@ -260,6 +278,23 @@ export default class SpaceGroups extends View {
     const stored = readAside(shared(ASIDE_KEY));
     const aside = setAside(pruneAside(stored, all, ms), back, false);
     if (aside !== stored) setShared(ASIDE_KEY, aside);
+  }
+
+  keepFinished(cx, all, ms) {
+    const finished = this.noted(all, ms);
+    if (finished !== this.finished) {
+      this.finished = finished;
+      localStorage.setItem(FINISHED_KEY, JSON.stringify(finished));
+    }
+    if (all.length > 0) this.watching = true;
+    const { until } = this.recent(finished);
+    if (until === this.fadeAt) return;
+    this.fadeTask?.cancel();
+    this.fadeAt = until;
+    this.fadeTask = until === null ? null : cx.timer.after(dueIn(until, Date.now()), (cx) => {
+      this.fadeAt = null;
+      cx.notify();
+    });
   }
 
   armDue(cx, due) {
@@ -443,7 +478,7 @@ export default class SpaceGroups extends View {
     });
     const left = 8 + (row.group ? INSET : 0);
     const fade = (el) => (row.aside ? el.opacity(ASIDE_OPACITY) : el);
-    const status = statusIcon(t, row.status);
+    const status = statusIcon(t, row.status === "idle" && m.finished.has(row.id) ? "finished" : row.status);
     return h_flex().id(`row:${row.key}`).relative().h(ROW_H).flex_none().mx(8).pl(left + (row.child ? CHILD_INSET : 0)).pr(8).gap(8).items_center()
       .rounded(6).text_size(13)
       .when(row.active, (el) => el.bg(t.selected))
@@ -780,8 +815,8 @@ function worktreeLines(t, row, x, more) {
 
 // Without a status no agent runs in the space, only a terminal.
 function statusIcon(t, status) {
-  const color = STATUS_COLORS[status] ?? "dim";
-  const el = svg(icon(STATUS_COLORS[status] ? status : "terminal")).size(STATUS_SIZE).flex_none().text_color(t[color]);
+  const [name, color] = STATUS_ICONS[status] ?? ["terminal", "dim"];
+  const el = svg(icon(name)).size(STATUS_SIZE).flex_none().text_color(t[color]);
   return status === "working" ? el.spin(4000) : el;
 }
 
