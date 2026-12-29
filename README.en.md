@@ -32,9 +32,11 @@ In the `seasons-lab` layout the `space-groups` mod draws the Spaces list in plac
 - **Fold**: click the group's row, and click again to unfold. A folded group shows how many spaces it holds, and a dot if an agent inside is working, has finished or is waiting for you.
 - **Reorder**: drag a space or a group. Esc cancels the drag.
 - **Status icons**: the icon before a space's name shows what its agents are doing. A gear means working, a speech bubble with a question mark means waiting for you, a colored check badge means finished while you were not looking, a gray one means finished and already seen, and Zz means idle. The gray badge turns to Zz after an hour, which you can change in the [options](#options). `>_` means a terminal with no agent. With several agents, only the most urgent status shows.
-- **Git worktrees**: a space opened in a worktree is indented under the space of its main checkout, while that one is open.
+- **Git worktrees**: a space opened in a worktree is indented under the space of its main checkout, while that one is open. Unless you name it, it is called by its branch.
 - **Set aside**: right-click a space you do not need for now and choose `Set aside`, and its row fades. `Bring back` undoes it, and so does giving an agent there new work. The icon does not fade while an agent is waiting for you or has finished while you were not looking. On a main checkout's space, both also cover the spaces of its worktrees. To use a key, add a line such as `"cmd-shift-m": "space-groups.set-aside"` under `layout:seasons-lab` in `keys.json`. While the sidebar is hidden, that key does nothing and new work does not bring a space back.
-- **Branches**: beside each space are its branch and how many commits it is ahead of or behind the remote (↑↓). `main` and `master` are not named.
+- **Work left**: on the right of a space, `±3` means three files you have not committed, `↑2` two commits you have not pushed and `↓1` one commit you have not pulled. A count of zero is not shown, and `↑` is not counted in a repository without a remote. The counts are taken every 30 seconds, so they can lag a little.
+- **Age**: at the far right, `5m`, `2h`, `12d` or `3w` is how many minutes, hours, days or weeks ago the space was made. The first time the mod sees a space, it takes this from the oldest terminal still open there and remembers it. If you closed the first terminal before using this mod, or while the sidebar was hidden, the space can look newer than it is.
+- **Details**: point at a space to see its repository and branch, and the two above in words.
 
 ### The folder a new space opens in
 
@@ -132,7 +134,7 @@ It removes only the files listed in `.herdr-app-config.files`, after switching t
 
 - your choices in `settings.json`, and `settings.json.bak`
 - what Herdr saved: the layout's state in `layouts/.state/`, and `seasons.current` and `seasons.applied` in `shared.json`
-- space groups: `space-groups.groups` (the groups), `space-groups.folder` (the default folder) and `space-groups.aside` (the spaces set aside) in `shared.json`, and `data/space-groups/` (which groups are folded, and when you saw that an agent finished)
+- space groups: `space-groups.groups` (the groups), `space-groups.folder` (the default folder) and `space-groups.aside` (the spaces set aside) in `shared.json`, and `data/space-groups/` (which groups are folded, when you saw that an agent finished, and when each space was made)
 
 ## Development
 
@@ -153,8 +155,9 @@ herdr-app check mods/space-groups
 | `mods/space-groups/groups.js` | makes and changes groups |
 | `mods/space-groups/order.js` | decides the order spaces are shown in and brings Herdr's order in line |
 | `mods/space-groups/drop.js` | decides where a dragged row lands and where an empty group stays |
-| `mods/space-groups/git.js`, `asking.js` | ask git about repositories, worktrees and branches |
+| `mods/space-groups/git.js`, `asking.js` | ask git about repositories, worktrees, branches and the work left |
 | `mods/space-groups/aside.js` | keeps which spaces are set aside and decides when one comes back |
+| `mods/space-groups/created.js` | remembers when each space was made and turns its age into text |
 | `mods/space-groups/finished.js` | remembers when you saw that an agent finished, and decides how long the gray badge shows |
 | `mods/space-groups/rows.js`, `view.js`, `menu.js`, `fold.js`, `colors.js` | the list's rows, how they look, menus, folding and colors |
 | `mods/space-groups/main.js` | connects these to Herdr and draws the list |

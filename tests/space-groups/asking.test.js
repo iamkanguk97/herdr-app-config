@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  RETRY_AFTER, answer, afterFailure, afterSuccess, retryAt, dueRetries, tickJobs, enqueue, nextJob, forgetDead, sameFacts,
+  RETRY_AFTER, answer, askCounts, afterFailure, afterSuccess, retryAt, dueRetries, tickJobs, enqueue, nextJob, forgetDead, sameFacts,
 } from "../../mods/space-groups/asking.js";
-import { REJECTED, withCounts } from "../../mods/space-groups/git.js";
+import { GIT_ARGS, REJECTED, withCounts } from "../../mods/space-groups/git.js";
 import { main, linked, plain } from "./fixtures.js";
 
 const ok = (stdout) => ({ code: 0, stdout, stderr: "" });
@@ -25,6 +25,55 @@ test("counts that could not be asked keep the counts known for the same reposito
     fact: { repo: "/r/b/.git", linked: false, ahead: null, behind: null },
   });
   assert.equal(withCounts(old, REJECTED), old);
+});
+
+// Answers each question by its name in GIT_ARGS and notes which were asked.
+function git(answers) {
+  const asked = [];
+  const run = async (args) => {
+    const name = Object.keys(GIT_ARGS).find((key) => GIT_ARGS[key] === args);
+    asked.push(name);
+    return answers[name];
+  };
+  return { asked, run };
+}
+const noUpstream = { code: 128, stdout: "", stderr: "fatal: no upstream configured for branch 'x'" };
+const REMOTE = ok("1f3c commit\trefs/remotes/origin/main\n");
+
+test("with a remote branch to compare with, one question gives ahead and behind", async () => {
+  const { asked, run } = git({ counts: ok("2\t1") });
+  assert.deepEqual(await askCounts(run), ok("2\t1"));
+  assert.deepEqual(asked, ["counts"]);
+});
+
+test("without one, ahead is what no remote branch has", async () => {
+  const { run } = git({ counts: noUpstream, remotes: REMOTE, unpushed: ok("4\n") });
+  assert.equal((await askCounts(run)).stdout, "4\t0");
+});
+
+test("a repository without a remote has nothing to push to, so its history is not counted", async () => {
+  const { asked, run } = git({ counts: noUpstream, remotes: ok("") });
+  assert.equal(await askCounts(run), noUpstream);
+  assert.deepEqual(asked, ["counts", "remotes"]);
+});
+
+test("a repository without a commit yet has no counts", async () => {
+  const { run } = git({ counts: noUpstream, remotes: REMOTE, unpushed: { code: 128, stdout: "", stderr: "fatal: bad revision 'HEAD'" } });
+  assert.equal(await askCounts(run), noUpstream);
+});
+
+test("a machine that is away at any of these questions gives no counts to go by", async () => {
+  assert.equal(await askCounts(git({ counts: REJECTED }).run), REJECTED);
+  assert.equal(await askCounts(git({ counts: noUpstream, remotes: REJECTED }).run), REJECTED);
+  assert.equal(await askCounts(git({ counts: noUpstream, remotes: REMOTE, unpushed: REJECTED }).run), REJECTED);
+});
+
+test("the number of changed files stands until it is counted again, for the same repository", () => {
+  const old = { repo: "/r/a/.git", linked: false, ahead: 0, behind: 0, changed: 3 };
+  const asked = { counts: ok("0\t0"), old };
+  assert.equal(answer({ top: ok("/r/a"), common: ok("/r/a/.git"), ...asked }).fact.changed, 3);
+  assert.equal(answer({ top: ok("/r/b"), common: ok("/r/b/.git"), ...asked }).fact.changed, undefined);
+  assert.equal(sameFacts(old, { ...old, changed: 0 }), false);
 });
 
 test("a first failure leaves the space's facts unknown for a while, so nothing moves on a guess", () => {

@@ -56,20 +56,27 @@ test("one row per space with what the row shows", () => {
     space("a", { name: "alpha", branch: "main", active: true, status: "working" }),
     space("b", { name: "beta" }),
   );
-  const facts = { a: { ...main("/r/.git"), ahead: 2, behind: 0 }, b: plain };
+  const facts = { a: { ...main("/r/.git"), ahead: 2, behind: 0, changed: 3 }, b: plain };
   const out = buildRows({ spaces, groups: [], facts, colors: { a: "#112233", b: "ansi4" }, folded: NONE, machines: READY });
   assert.deepEqual(out, [
     {
-      kind: "space", key: "space:a", id: "a", machine: null, entry: 0, name: "alpha", mark: "A", branch: "main",
-      ahead: 2, behind: 0, active: true, status: "working", color: "#112233", child: false, parent: null,
+      kind: "space", key: "space:a", id: "a", machine: null, entry: 0, name: "alpha", title: "alpha", mark: "A", branch: "main",
+      changed: 3, ahead: 2, behind: 0, active: true, status: "working", color: "#112233", child: false, parent: null,
       group: null, groupColor: null, draggable: true, aside: false,
     },
     {
-      kind: "space", key: "space:b", id: "b", machine: null, entry: 1, name: "beta", mark: "B", branch: null,
-      ahead: null, behind: null, active: false, status: null, color: "ansi4", child: false, parent: null,
+      kind: "space", key: "space:b", id: "b", machine: null, entry: 1, name: "beta", title: "beta", mark: "B", branch: null,
+      changed: null, ahead: null, behind: null, active: false, status: null, color: "ansi4", child: false, parent: null,
       group: null, groupColor: null, draggable: true, aside: false,
     },
   ]);
+});
+
+test("an unnamed worktree's row is titled by the branch git gave, and keeps its name", () => {
+  const spaces = list(space("app"), space("w", { name: "app" }), space("n", { name: "Login", named: true }));
+  const facts = { app: main("/r/.git"), w: { ...linked("/r/.git"), branch: "fix/a" }, n: { ...linked("/r/.git"), branch: "fix/b" } };
+  const out = buildRows({ spaces, groups: [], facts, colors: {}, folded: NONE, machines: READY });
+  assert.deepEqual(out.map((r) => [r.title, r.name]), [["app", "app"], ["fix/a", "app"], ["Login", "Login"]]);
 });
 
 test("a space row says whether its space is set aside, a worktree child by its own id", () => {

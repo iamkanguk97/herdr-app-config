@@ -303,12 +303,10 @@ test("ahead and behind are asked again slowly, and only while the window can be 
   host.window.visible = false;
   await view.advance(30_000);
   await view.advance(60_000);
-  assert.ok(!view.repeating().includes(30_000));
   assert.equal(counts(), first + 1);
   host.window.visible = true;
-  view.render();
-  await view.advance(30_100);
-  assert.equal(counts(), first + 2);
+  await view.advance(30_000);
+  assert.equal(counts(), first + 2, "asked again soon after the window is back, though nothing redrew the list");
 });
 
 test("dragging a row onto the upper half of another moves it there, and the row does not snap back", async () => {
@@ -933,7 +931,49 @@ test("a counts refresh that cannot reach git keeps the counts it had", async () 
   const before = host.execs.length;
   await view.advance(30_000);
   assert.ok(host.execs.length > before);
-  assert.deepEqual(view.view.facts.a, { repo: "/work/a/.git", linked: false, ahead: 2, behind: 1, branch: "main" });
+  assert.deepEqual(view.view.facts.a, { repo: "/work/a/.git", linked: false, ahead: 2, behind: 1, branch: "main", changed: 0 });
+});
+
+test("changed files and commits never pushed are asked with the rest and again on the slow tick", async () => {
+  scene(list("a"));
+  repo("/work/a");
+  Object.assign(host.git["/work/a"], {
+    counts: { code: 128, stdout: "", stderr: "fatal: no upstream" }, remotes: ok("1f3c commit\trefs/remotes/origin/main\n"),
+    unpushed: ok("2\n"), changes: ok(" M x\n?? y\n"),
+  });
+  const view = mount();
+  await view.advance(100);
+  assert.deepEqual(view.view.facts.a, { repo: "/work/a/.git", linked: false, ahead: 2, behind: 0, branch: "main", changed: 2 });
+  Object.assign(host.git["/work/a"], { unpushed: ok("3\n"), changes: ok("") });
+  await view.advance(30_000);
+  assert.equal(view.view.facts.a.ahead, 3);
+  assert.equal(view.view.facts.a.changed, 0);
+  host.git["/work/a"].changes = "unreachable";
+  await view.advance(30_000);
+  assert.equal(view.view.facts.a.changed, 0, "the number it had");
+});
+
+test("while git still looks for changed files, everything else known of a space shows", async () => {
+  scene(list("a", "w"));
+  repo("/work/a", "/work/a/.git", "2\t0");
+  repo("/work/w", "/work/a/.git");
+  host.git["/work/w"].branch = ok("fix/login\n");
+  for (const folder of ["/work/a", "/work/w"]) host.git[folder].changes = "stuck";
+  const view = mount();
+  await view.advance(100);
+  assert.deepEqual(texts(view.find("row:space:a")), ["a", "↑2"]);
+  assert.deepEqual(texts(view.find("row:space:w")), ["fix/login"]);
+  assert.ok(view.find("branch:space:w"), "it hangs from the main checkout");
+});
+
+test("on the slow tick, too, the counts do not wait for the changed files", async () => {
+  scene(list("a"));
+  repo("/work/a", "/work/a/.git", "2\t0");
+  const view = mount();
+  await view.advance(100);
+  Object.assign(host.git["/work/a"], { counts: ok("3\t0"), changes: "stuck" });
+  await view.advance(30_000);
+  assert.deepEqual(texts(view.find("row:space:a")), ["a", "↑3"]);
 });
 
 test("slow ticks while git is stuck do not grow the queue", async () => {
@@ -1072,16 +1112,131 @@ test("the group editor closes itself when its group is removed, and draws nothin
   assert.ok(host.closed.includes("o-self"));
 });
 
-test("the detail names the branch git gives for the space's folder, even when Herdr reports none", async () => {
+const MINUTE = 60_000;
+// Space "a" in a repository, made `ago` before now by its only terminal.
+function aged(ago, more = {}) {
+  scene(list(space("a", { tabs: [{ id: "t1" }], ...more })));
+  host.panes = [{ pane: "p1", tab: "t1", terminal: "x", cwd: "/work/a", branch: null }];
+  host.terminals = [{ address: "x", created_ms: Date.now() - ago }];
+  repo("/work/a", "/work/a/.git", "2\t1");
+  host.git["/work/a"].changes = ok(" M x\n?? y\n?? z\n");
+}
+const timeOf = (view, id) => below(view.find(`row:space:${id}`)).find((el) => arg(el, "w") === 26);
+
+test("a row ends with the work left in its space and how long ago it was made", async () => {
+  aged(130 * MINUTE);
+  const view = mount();
+  await view.advance(100);
+  const row = view.find("row:space:a");
+  assert.deepEqual(texts(row), ["a", "±3", "↑2", "↓1", "2h"]);
+  assert.deepEqual(["±3", "↑2", "↓1", "2h"].map((text) => arg(holding(row, text), "text_color")), ["<ansi3>", "<ansi2>", "<ansi1>", "<dim>"]);
+  assert.equal(arg(row, "tooltip"), "a · main\n3 uncommitted files\n2 commits to push\n1 commit to pull\nCreated 2 hours ago");
+});
+
+test("the time has a column of its own, there even while it is unknown, so the work left lines up", async () => {
+  aged(130 * MINUTE);
+  host.spaces = [...host.spaces, ...list("b")];
+  const view = mount();
+  await view.advance(100);
+  assert.deepEqual(texts(timeOf(view, "a")), ["2h"]);
+  assert.deepEqual(texts(timeOf(view, "b")), []);
+  assert.ok(timeOf(view, "a").calls.some(([key]) => key === "text_right"));
+  assert.equal(arg(view.find("row:space:b"), "tooltip"), undefined, "nothing is known of it");
+});
+
+test("a space with no work left leaves its name the room", async () => {
+  aged(130 * MINUTE);
+  Object.assign(host.git["/work/a"], { counts: ok("0\t0"), changes: ok("") });
+  const view = mount();
+  await view.advance(100);
+  const row = view.find("row:space:a");
+  assert.deepEqual(texts(row), ["a", "2h"]);
+  assert.equal(row.kids.length, 4, "icon, name, spacer and time, with no empty box between them");
+});
+
+test("the time moves on by itself", async () => {
+  aged(59 * MINUTE + 30_000);
+  const view = mount();
+  await view.advance(100);
+  assert.deepEqual(texts(timeOf(view, "a")), ["59m"]);
+  await view.advance(29_000);
+  assert.deepEqual(texts(timeOf(view, "a")), ["59m"]);
+  await view.advance(1_000);
+  assert.deepEqual(texts(timeOf(view, "a")), ["1h"]);
+});
+
+test("the time a space was made is kept after that terminal closed and the sidebar was hidden", async () => {
+  aged(130 * MINUTE);
+  await mount().advance(100);
+  host.terminals = [{ address: "y", created_ms: Date.now() }];
+  host.panes = [{ ...host.panes[0], terminal: "y" }];
+  const view = mount();
+  await view.advance(100);
+  assert.deepEqual(texts(timeOf(view, "a")), ["2h"]);
+});
+
+test("the time of a closed space is forgotten, but not while another machine is still loading", async () => {
+  aged(130 * MINUTE);
+  localStorage.setItem("spaces.created", JSON.stringify({ gone: 5 }));
+  host.machines = [{ name: null, layout: "ready" }, { name: "vps", layout: "loading" }];
+  const view = mount();
+  await view.advance(100);
+  const kept = () => Object.keys(JSON.parse(localStorage.getItem("spaces.created"))).sort();
+  assert.deepEqual(kept(), ["a", "gone"]);
+  host.machines = [{ name: null, layout: "ready" }, { name: "vps", layout: "ready" }];
+  host.changed();
+  await view.advance(100);
+  assert.deepEqual(kept(), ["a"]);
+});
+
+test("a space whose terminal Herdr lists only later gets its time then, and terminals are not read after that", async () => {
+  aged(130 * MINUTE);
+  const listed = host.terminals;
+  host.terminals = [];
+  const view = mount();
+  await view.advance(100);
+  assert.deepEqual(texts(timeOf(view, "a")), []);
+  host.terminals = listed;
+  host.changed();
+  await view.advance(100);
+  assert.deepEqual(texts(timeOf(view, "a")), ["2h"]);
+  const reads = host.terminalReads;
+  host.changed();
+  await view.advance(100);
+  assert.equal(host.terminalReads, reads);
+});
+
+test("the hover text stays away while a row is dragged", async () => {
+  aged(130 * MINUTE);
+  host.spaces = [...host.spaces, ...list("b")];
+  const view = mount();
+  await view.advance(100);
+  await dragOnto(view, "space:b", "space:a", "upper", null);
+  assert.equal(arg(view.find("row:space:a"), "tooltip"), undefined);
+});
+
+test("in the rail an unnamed worktree's label is its branch, as in the list", async () => {
+  scene(list("a", "w"));
+  repo("/work/a");
+  repo("/work/w", "/work/a/.git");
+  host.git["/work/w"].branch = ok("fix/login\n");
+  const view = mount();
+  await view.advance(100);
+  assert.deepEqual(texts(view.find("row:space:w")), ["fix/login"]);
+  await view.fire("space-groups", "on_size_change", { width: 120, height: 600 });
+  assert.equal(arg(view.find("row:space:w"), "tooltip"), "fix/login");
+});
+
+test("the hover text names the branch git gives for the space's folder, even when Herdr reports none", async () => {
   scene(list(space("a", { branch: null })));
   repo("/work/a", "/work/a/.git", "0\t24");
   host.git["/work/a"].branch = ok("adaptive\n");
   const view = mount();
   await view.advance(100);
-  assert.deepEqual(texts(view.find("row:space:a")), ["a", "adaptive", "↓24"]);
+  assert.equal(arg(view.find("row:space:a"), "tooltip"), "a · adaptive\n24 commits to pull");
   host.git["/work/a"].branch = { code: 1, stdout: "", stderr: "" };
   await view.advance(30_000);
-  assert.deepEqual(texts(view.find("row:space:a")), ["a", "(detached)", "↓24"]);
+  assert.equal(arg(view.find("row:space:a"), "tooltip"), "a · (detached)\n24 commits to pull");
 });
 
 test("a grouped worktree that becomes a child of a newly opened main checkout keeps its group, and is back in it when that closes", async () => {
@@ -1310,17 +1465,15 @@ async function agentsBecome(view, agents) {
   await view.advance(10);
 }
 
-test("a space set aside is drawn faded: its icon, its name, its branch and its counts, and no other row", async () => {
-  scene(list(space("a", { status: "idle" }), space("b", { status: "idle" })));
+test("a space set aside is drawn faded: its icon, its name, the work left in it and its time, and no other row", async () => {
+  aged(130 * MINUTE, { status: "idle" });
+  host.spaces = [...host.spaces, ...list(space("b", { status: "idle" }))];
   host.shared[ASIDE] = ["a"];
-  for (const folder of ["/work/a", "/work/b"]) {
-    repo(folder, `${folder}/.git`, "2\t1");
-    host.git[folder].branch = ok("fix/login\n");
-  }
+  repo("/work/b", "/work/b/.git", "2\t1");
   const view = mount();
   await view.advance(100);
   const row = view.find("row:space:a");
-  assert.deepEqual(texts(row), ["a", "fix/login", "↑2", "↓1"]);
+  assert.deepEqual(texts(row), ["a", "±3", "↑2", "↓1", "2h"]);
   for (const text of texts(row)) assert.ok(fades(holding(row, text)), text);
   assert.ok(fades(iconOf(view, "a")), "the icon of a space at rest");
   assert.equal(arg(row, "opacity"), undefined, "the row itself keeps its ground and its group line");
@@ -1396,7 +1549,7 @@ test("the set-aside command flips the shown space and stays in it; without a sho
 
 // a is the main checkout of v and w; b is on its own.
 async function withTrees(active, aside) {
-  scene(["a", "v", "b", "w"].map((id, i) => space(id, { index: i + 1, active: id === active })));
+  scene(["a", "v", "b", "w"].map((id, i) => space(id, { index: i + 1, active: id === active, named: true })));
   repo("/work/a");
   repo("/work/v", "/work/a/.git");
   repo("/work/w", "/work/a/.git");
