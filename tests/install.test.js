@@ -488,7 +488,7 @@ test("piped into bash it downloads the setup and installs the same files", { ski
 test("piped into bash it takes the keys from the terminal, not from the script", { skip: NO_TERMINAL || (!which("curl") && "no curl") }, () => {
   const home = newHome();
   const piped = [BASH, "-c", '"$0" -s <"$1"', BASH, join(CLONE, "install.sh")];
-  const steps = [["1. Season", KEY.down + KEY.enter], ["2. Seasonal colors", KEY.enter], ["3. Seasonal effect", KEY.enter]];
+  const steps = [["1. Season", KEY.down + KEY.enter], ["2. Seasonal colors", KEY.enter], ["3. Seasonal effect", KEY.enter], ["4. Finished mark", KEY.enter]];
   const result = inTerminal(piped, steps, home, { HERDR_APP_CONFIG_TARBALL: `file://${tarball()}` });
   assert.equal(result.code, 0, result.out);
   assert.deepEqual(result.unseen, []);

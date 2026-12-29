@@ -34,6 +34,17 @@
         { "value": "normal", "label": "Normal" },
         { "value": "heavy", "label": "Heavy" }
       ]
+    },
+    "finished_mark": {
+      "kind": "choice",
+      "label": "Finished mark",
+      "description": "How long a space keeps a gray check after you have seen that its agent finished. Then it shows Zz.\nOff shows Zz at once.",
+      "default": "1h",
+      "choices": [
+        { "value": "off", "label": "Off" },
+        { "value": "30m", "label": "30m" },
+        { "value": "1h", "label": "1h" }
+      ]
     }
   },
   "floating": [{ "id": "seasons", "content": { "mod": "seasons" }, "edge": "top", "align": "start" }],
