@@ -933,7 +933,26 @@ test("a counts refresh that cannot reach git keeps the counts it had", async () 
   const before = host.execs.length;
   await view.advance(30_000);
   assert.ok(host.execs.length > before);
-  assert.deepEqual(view.view.facts.a, { repo: "/work/a/.git", linked: false, ahead: 2, behind: 1, branch: "main" });
+  assert.deepEqual(view.view.facts.a, { repo: "/work/a/.git", linked: false, ahead: 2, behind: 1, branch: "main", changed: 0 });
+});
+
+test("changed files and commits never pushed are asked with the rest and again on the slow tick", async () => {
+  scene(list("a"));
+  repo("/work/a");
+  Object.assign(host.git["/work/a"], {
+    counts: { code: 128, stdout: "", stderr: "fatal: no upstream" }, remotes: ok("1f3c commit\trefs/remotes/origin/main\n"),
+    unpushed: ok("2\n"), changes: ok(" M x\n?? y\n"),
+  });
+  const view = mount();
+  await view.advance(100);
+  assert.deepEqual(view.view.facts.a, { repo: "/work/a/.git", linked: false, ahead: 2, behind: 0, branch: "main", changed: 2 });
+  Object.assign(host.git["/work/a"], { unpushed: ok("3\n"), changes: ok("") });
+  await view.advance(30_000);
+  assert.equal(view.view.facts.a.ahead, 3);
+  assert.equal(view.view.facts.a.changed, 0);
+  host.git["/work/a"].changes = "unreachable";
+  await view.advance(30_000);
+  assert.equal(view.view.facts.a.changed, 0, "the number it had");
 });
 
 test("slow ticks while git is stuck do not grow the queue", async () => {

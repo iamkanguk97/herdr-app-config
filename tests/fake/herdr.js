@@ -15,7 +15,7 @@ export function reset(options) {
     machines: [{ name: null, layout: "ready" }],
     panes: [],
     props: undefined,
-    // folder -> { toplevel, common, counts } as ExecResults; a folder not listed is not a repository.
+    // folder -> { toplevel, common, counts, branch, changes, remotes, unpushed } as ExecResults; a folder not listed is not a repository.
     git: {},
     execs: [],
     // What `herdr-app <args>` answers: an ExecResult, or a throw when it cannot start.
@@ -94,6 +94,7 @@ export const closeOverlay = (id) => {
 
 const NOT_A_REPO = { code: 128, stdout: "", stderr: "fatal: not a git repository" };
 const MAIN_BRANCH = { code: 0, stdout: "main\n", stderr: "" };
+const CLEAN = { code: 0, stdout: "", stderr: "" };
 
 export const exec = async (command, args, options) => {
   host.execs.push([command, args, options]);
@@ -101,7 +102,8 @@ export const exec = async (command, args, options) => {
   const repo = host.git[options?.cwd];
   const result = typeof repo === "string" || !repo ? repo
     : args.includes("--show-toplevel") ? repo.toplevel : args.includes("--git-common-dir") ? repo.common
-    : args.includes("symbolic-ref") ? repo.branch ?? MAIN_BRANCH : repo.counts;
+    : args.includes("symbolic-ref") ? repo.branch ?? MAIN_BRANCH : args.includes("status") ? repo.changes ?? CLEAN
+    : args.includes("for-each-ref") ? repo.remotes ?? CLEAN : args.includes("--remotes") ? repo.unpushed : repo.counts;
   if (result === "unreachable") throw new Error("the machine cannot be reached");
   if (result === "stuck") return new Promise(() => {});
   return result ?? NOT_A_REPO;

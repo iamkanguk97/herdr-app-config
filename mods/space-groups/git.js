@@ -5,6 +5,10 @@ export const GIT_ARGS = {
   common: ["rev-parse", "--path-format=absolute", "--git-common-dir"],
   counts: ["rev-list", "--left-right", "--count", "HEAD...@{upstream}"],
   branch: ["symbolic-ref", "--quiet", "--short", "HEAD"],
+  // A plain status writes the index and can hold its lock just when the person's own git needs it.
+  changes: ["--no-optional-locks", "status", "--porcelain", "--untracked-files=all"],
+  remotes: ["for-each-ref", "--count=1", "refs/remotes"],
+  unpushed: ["rev-list", "--count", "HEAD", "--not", "--remotes"],
 };
 
 const PLAIN = { repo: null, linked: false, ahead: null, behind: null };
@@ -51,6 +55,12 @@ export function withBranch(fact, result) {
   const branch = branchOf(result);
   if (!fact?.repo || branch === undefined) return fact;
   return fact.branch === branch ? fact : { ...fact, branch };
+}
+
+export function withChanges(fact, result) {
+  if (!fact?.repo || result?.code !== 0) return fact;
+  const changed = result.stdout.split("\n").filter((line) => line !== "").length;
+  return fact.changed === changed ? fact : { ...fact, changed };
 }
 
 const repoKey = (space, repo) => JSON.stringify([space.machine, repo]);

@@ -2,7 +2,7 @@
 // Asking git about spaces: what an answer means, what a failure means, and when to ask again.
 // failed: { [spaceId]: { tries, at, known } }, known being the facts held before the first failure.
 
-import { REJECTED, gitFacts, withBranch, branchOf } from "./git.js";
+import { GIT_ARGS, REJECTED, gitFacts, withBranch, branchOf, withChanges } from "./git.js";
 
 // A first failure keeps the space's facts unknown (no moves, no pruning) until one quick retry;
 // after that a guess stands so a machine that stays away cannot hold the list still for good.
@@ -12,17 +12,31 @@ const PLAIN = gitFacts(null, null, null);
 
 export function sameFacts(a, b) {
   return !!a && !!b && a.repo === b.repo && a.linked === b.linked && a.ahead === b.ahead && a.behind === b.behind
-    && a.branch === b.branch;
+    && a.branch === b.branch && a.changed === b.changed;
 }
 
-// top, common, counts, branch: ExecResults, REJECTED, or null when not run.
-export function answer({ top, common, counts, branch, old }) {
+// A branch never pushed, or whose remote branch is gone, has nothing to be compared with: then ahead is
+// what no remote branch has. Without a remote that would be the whole history, so there it is not counted.
+export async function askCounts(git) {
+  const counts = await git(GIT_ARGS.counts);
+  if (counts === REJECTED || counts.code === 0) return counts;
+  const remotes = await git(GIT_ARGS.remotes);
+  if (remotes === REJECTED) return REJECTED;
+  if (remotes.code !== 0 || remotes.stdout.trim() === "") return counts;
+  const unpushed = await git(GIT_ARGS.unpushed);
+  if (unpushed === REJECTED) return REJECTED;
+  return unpushed.code === 0 ? { ...unpushed, stdout: `${unpushed.stdout.trim()}\t0` } : counts;
+}
+
+// top, common, counts, branch, changes: ExecResults, REJECTED, or null when not run.
+export function answer({ top, common, counts, branch, changes, old }) {
   if (top === REJECTED || common === REJECTED) return { failed: true };
   let fact = gitFacts(top, common, counts === REJECTED ? null : counts);
   const same = fact.repo && old?.repo === fact.repo;
   if (counts === REJECTED && same) fact = { ...fact, ahead: old.ahead, behind: old.behind };
   if (branchOf(branch) === undefined && same && old.branch !== undefined) fact = { ...fact, branch: old.branch };
-  return { fact: withBranch(fact, branch) };
+  if (same && old.changed !== undefined) fact = { ...fact, changed: old.changed };
+  return { fact: withChanges(withBranch(fact, branch), changes) };
 }
 
 export function afterFailure({ facts, failed, id, now }) {

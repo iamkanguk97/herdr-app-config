@@ -1,17 +1,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GIT_ARGS, REJECTED, gitFacts, withCounts, withBranch, parentsOf, withWorktrees, listed, settled } from "../../mods/space-groups/git.js";
+import { GIT_ARGS, REJECTED, gitFacts, withCounts, withBranch, withChanges, parentsOf, withWorktrees, listed, settled } from "../../mods/space-groups/git.js";
 import { space, list, READY, main, linked, plain } from "./fixtures.js";
 
 const ok = (stdout) => ({ code: 0, stdout, stderr: "" });
 const fail = { code: 128, stdout: "", stderr: "fatal: not a git repository" };
 
-test("GIT_ARGS are the four plain git calls", () => {
+test("GIT_ARGS are plain git calls, and status takes no lock a git in a terminal could run into", () => {
   assert.deepEqual(GIT_ARGS, {
     toplevel: ["rev-parse", "--path-format=absolute", "--show-toplevel"],
     common: ["rev-parse", "--path-format=absolute", "--git-common-dir"],
     counts: ["rev-list", "--left-right", "--count", "HEAD...@{upstream}"],
     branch: ["symbolic-ref", "--quiet", "--short", "HEAD"],
+    changes: ["--no-optional-locks", "status", "--porcelain", "--untracked-files=all"],
+    remotes: ["for-each-ref", "--count=1", "refs/remotes"],
+    unpushed: ["rev-list", "--count", "HEAD", "--not", "--remotes"],
   });
 });
 
@@ -122,6 +125,21 @@ test("withBranch reads only exit code 1 as a detached HEAD; any other failure ke
   const known = { repo: "/r/.git", linked: false, ahead: 0, behind: 0, branch: "dev" };
   assert.equal(withBranch(known, { code: 128, stdout: "", stderr: "fatal: unable to read HEAD" }), known);
   assert.equal(withBranch(known, { code: 1, stdout: "", stderr: "" }).branch, null);
+});
+
+test("withChanges counts the files git lists, one a line, and none for a clean folder", () => {
+  const fact = { repo: "/r/.git", linked: false, ahead: 0, behind: 0 };
+  assert.deepEqual(withChanges(fact, ok(" M a\n?? b\n")), { ...fact, changed: 2 });
+  assert.deepEqual(withChanges(fact, ok("")), { ...fact, changed: 0 });
+});
+
+test("withChanges gives the same object when the number is the same, git gave no answer, or the folder is plain", () => {
+  const known = { repo: "/r/.git", linked: false, ahead: 0, behind: 0, changed: 1 };
+  assert.equal(withChanges(known, ok("R  a -> b\n")), known);
+  assert.equal(withChanges(known, REJECTED), known);
+  assert.equal(withChanges(known, fail), known);
+  assert.equal(withChanges(known, null), known);
+  assert.equal(withChanges(plain, ok(" M a\n")), plain);
 });
 
 test("withWorktrees names a main checkout's space and its open worktrees, and any other space alone", () => {

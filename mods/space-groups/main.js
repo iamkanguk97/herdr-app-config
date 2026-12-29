@@ -4,9 +4,9 @@ import {
   spaces, machines, panes, agents, theme, settings, shared, setShared, run, exec, checking, props, openOverlay, closeOverlay,
   window, focused, home, nextCommand, notify, pickFolder, layoutOptions,
 } from "herdr";
-import { GIT_ARGS, REJECTED, withCounts, withBranch, withWorktrees, listed, settled } from "./git.js";
+import { GIT_ARGS, REJECTED, withCounts, withBranch, withChanges, withWorktrees, listed, settled } from "./git.js";
 import {
-  answer, afterFailure, afterSuccess, retryAt, dueRetries, tickJobs, enqueue, nextJob, forgetDead,
+  answer, askCounts, afterFailure, afterSuccess, retryAt, dueRetries, tickJobs, enqueue, nextJob, forgetDead,
 } from "./asking.js";
 import {
   GROUP_COLORS, NEW_GROUP_NAME, groupColorLabel, groupThemeKey, readGroups, nextGroupId, createGroup, addToGroup, removeFromGroup,
@@ -404,19 +404,20 @@ export default class SpaceGroups extends View {
     if (!all) {
       const known = this.facts[id];
       if (!known?.repo) return false;
-      const counts = await git(GIT_ARGS.counts);
-      const next = withBranch(withCounts(known, counts), await git(GIT_ARGS.branch));
+      const counted = withCounts(known, await askCounts(git));
+      const next = withChanges(withBranch(counted, await git(GIT_ARGS.branch)), await git(GIT_ARGS.changes));
       if (this.asked[id] !== key || this.facts[id] !== known || next === known) return false;
       this.facts = { ...this.facts, [id]: next };
       return true;
     }
     const top = await git(GIT_ARGS.toplevel);
     const common = top?.code === 0 ? await git(GIT_ARGS.common) : null;
-    const counts = common?.code === 0 ? await git(GIT_ARGS.counts) : null;
+    const counts = common?.code === 0 ? await askCounts(git) : null;
     const branch = common?.code === 0 ? await git(GIT_ARGS.branch) : null;
+    const changes = common?.code === 0 ? await git(GIT_ARGS.changes) : null;
     // A newer question about this space is queued; its answer wins.
     if (this.asked[id] !== key) return false;
-    const got = answer({ top, common, counts, branch, old: this.facts[id] ?? this.failed[id]?.known });
+    const got = answer({ top, common, counts, branch, changes, old: this.facts[id] ?? this.failed[id]?.known });
     if (got.failed) {
       Object.assign(this, afterFailure({ facts: this.facts, failed: this.failed, id, now: Date.now() }));
       return true;
@@ -427,7 +428,7 @@ export default class SpaceGroups extends View {
     return out.changed;
   }
 
-  // Ahead/behind change without any event Herdr reports (a fetch, a push), so they are asked again
+  // The counts change without any event Herdr reports (an edit, a commit, a push), so they are asked again
   // slowly, and only while the window can be seen. Spaces whose git failed are asked again then too.
   keepFresh(cx) {
     if (this.refresher || window()?.visible === false) return;
