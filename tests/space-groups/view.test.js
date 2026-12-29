@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  isRail, pastSlop, halfOf, within, gitFolder, factsKey, repoName, detailParts, colorValue,
+  isRail, pastSlop, halfOf, within, gitFolder, factsKey, repoName, titleOf, workParts, hoverText, colorValue,
   activeRowIndex, lineEdge, menuSize, MENU_WIDTH, dueIn, actionFor, readFolder, folderLabel, restoreTarget, isDraggedRow,
   groupStatusKey, markInk, MARK_DARK, ungroupLabel, inkOn, blend, editorSize, madeSpace,
 } from "../../mods/space-groups/view.js";
@@ -75,26 +75,34 @@ test("a repository is named after the folder that holds its .git", () => {
   assert.equal(repoName(null), null);
 });
 
-test("the dim text: the branch, except the default branch; (detached) in a repository without one", () => {
-  const base = { name: "app", named: false, repo: "/r/app/.git", ahead: null, behind: null };
-  assert.equal(detailParts({ ...base, branch: "adaptive" }).text, "adaptive");
-  assert.equal(detailParts({ ...base, branch: "main" }).text, "");
-  assert.equal(detailParts({ ...base, branch: "master" }).text, "");
-  assert.equal(detailParts({ ...base, branch: null }).text, "(detached)");
-  assert.equal(detailParts({ ...base, repo: null, branch: null }).text, "");
+test("an unnamed worktree is called by its branch, since Herdr calls every worktree of a repository the same", () => {
+  const worktree = { name: "app", named: false, linked: true, branch: "feature/ci" };
+  assert.equal(titleOf(worktree), "feature/ci");
+  assert.equal(titleOf({ ...worktree, named: true, name: "CI" }), "CI");
+  assert.equal(titleOf({ ...worktree, linked: false }), "app");
+  assert.equal(titleOf({ ...worktree, branch: null }), "app");
 });
 
-test("a named space whose name is not its repository shows the repository first", () => {
-  const base = { name: "[ACME] APP", named: true, repo: "/w/app/.git", ahead: null, behind: null };
-  assert.equal(detailParts({ ...base, branch: "feature/ci" }).text, "app · feature/ci");
-  assert.equal(detailParts({ ...base, branch: "main" }).text, "app");
-  assert.equal(detailParts({ ...base, name: "app", branch: "dev" }).text, "dev");
+test("the work left: changed files, commits to push and to pull, each in its color and only when there are any", () => {
+  assert.deepEqual(workParts({ changed: 3, ahead: 2, behind: 24 }), [
+    { text: "±3", color: "ansi3" }, { text: "↑2", color: "ansi2" }, { text: "↓24", color: "ansi1" },
+  ]);
+  assert.deepEqual(workParts({ changed: 0, ahead: 1, behind: 0 }), [{ text: "↑1", color: "ansi2" }]);
+  assert.deepEqual(workParts({ changed: null, ahead: null, behind: null }), []);
 });
 
-test("ahead and behind show only when not zero", () => {
-  const base = { name: "a", named: false, repo: "/r/.git", branch: "dev" };
-  assert.deepEqual(detailParts({ ...base, ahead: 2, behind: 24 }), { text: "dev", ahead: "↑2", behind: "↓24" });
-  assert.deepEqual(detailParts({ ...base, ahead: 0, behind: null }), { text: "dev", ahead: null, behind: null });
+test("the hover text says the row's signs in words, under the repository and its branch", () => {
+  const all = { repo: "/r/app/.git", branch: "feature/ci", changed: 3, ahead: 2, behind: 4, made: "Created 2 hours ago" };
+  assert.equal(hoverText(all), "app · feature/ci\n3 uncommitted files\n2 commits to push\n4 commits to pull\nCreated 2 hours ago");
+  assert.equal(hoverText({ ...all, changed: 1, ahead: 1, behind: 1 }), "app · feature/ci\n1 uncommitted file\n1 commit to push\n1 commit to pull\nCreated 2 hours ago");
+  assert.equal(hoverText({ ...all, branch: "main", changed: 0, ahead: 0, behind: 0 }), "app · main\nCreated 2 hours ago");
+  assert.equal(hoverText({ ...all, branch: null, changed: 0, ahead: null, behind: null, made: null }), "app · (detached)");
+});
+
+test("outside a repository the hover text is the age alone, and nothing when that is unknown too", () => {
+  const plain = { repo: null, branch: null, changed: null, ahead: null, behind: null };
+  assert.equal(hoverText({ ...plain, made: "Created just now" }), "Created just now");
+  assert.equal(hoverText({ ...plain, made: null }), "");
 });
 
 test("a stored color is an ansi name or #rrggbb; anything else is no color", () => {

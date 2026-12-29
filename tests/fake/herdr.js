@@ -14,6 +14,8 @@ export function reset(options) {
     agents: [],
     machines: [{ name: null, layout: "ready" }],
     panes: [],
+    terminals: [],
+    terminalReads: 0,
     props: undefined,
     // folder -> { toplevel, common, counts, branch, changes, remotes, unpushed } as ExecResults; a folder not listed is not a repository.
     git: {},
@@ -80,6 +82,10 @@ export const spaces = () => host.spaces;
 export const agents = () => host.agents;
 export const machines = () => host.machines;
 export const panes = () => host.panes;
+export const terminals = () => {
+  host.terminalReads += 1;
+  return host.terminals;
+};
 export const focused = () => host.focused;
 export const props = () => host.props;
 export const theme = () => new Proxy({}, { get: (_t, key) => (typeof key === "string" ? host.theme[key] ?? `<${key}>` : undefined) });

@@ -1,7 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle, InputState, Input } from "gpui-base";
 import {
-  spaces, machines, panes, agents, theme, settings, shared, setShared, run, exec, checking, props, openOverlay, closeOverlay,
+  spaces, machines, panes, terminals, agents, theme, settings, shared, setShared, run, exec, checking, props, openOverlay, closeOverlay,
   window, focused, home, nextCommand, notify, pickFolder, layoutOptions,
 } from "herdr";
 import { GIT_ARGS, REJECTED, withCounts, withBranch, withChanges, withWorktrees, listed, settled } from "./git.js";
@@ -17,11 +17,12 @@ import { buildRows } from "./rows.js";
 import { dropAt, claimSeats, pinEmpty } from "./drop.js";
 import { FOLD_KEYS, readFolded, toggleFold, activeId, followActive, existingFolds } from "./fold.js";
 import { FINISHED_KEY, periodOf, readFinished, noteAgents, recentlyFinished } from "./finished.js";
+import { CREATED_KEY, readCreated, lacksRecord, noteCreated, age, ageWords, nextAgeChange } from "./created.js";
 import { spaceColors } from "./colors.js";
 import { menuItems, listMenu, groupMenu } from "./menu.js";
 import { readAside, setAside, pruneAside, agentStatuses, resumed, fadesIcon } from "./aside.js";
 import {
-  MENU_ITEM, MENU_SEPARATOR, MENU_PADDING, LIST_WIDTH, isRail, pastSlop, halfOf, within, gitFolder, factsKey, detailParts,
+  MENU_ITEM, MENU_SEPARATOR, MENU_PADDING, LIST_WIDTH, isRail, pastSlop, halfOf, within, gitFolder, factsKey, workParts, hoverText,
   colorValue, groupStatusKey, markInk, inkOn, blend, activeRowIndex, lineEdge, menuSize, actionFor, dueIn, restoreTarget,
   isDraggedRow, ungroupLabel, readFolder, editorSize, madeSpace, ASIDE_OPACITY,
 } from "./view.js";
@@ -49,6 +50,8 @@ const CHILD_INSET = 20;
 const STATUS_ICONS = {
   blocked: ["blocked", "blocked"], done: ["done", "done"], working: ["working", "working"], finished: ["done", "dim"], idle: ["idle", "dim"],
 };
+// Fits the widest age, "<1m" or "59m".
+const AGE_WIDTH = 26;
 const MACHINE_H = 26;
 const RAIL_BAR_H = 12;
 const WATCH = 250;
@@ -82,6 +85,9 @@ export default class SpaceGroups extends View {
     this.watching = false;
     this.fadeAt = null;
     this.fadeTask = null;
+    this.created = readCreated(localStorage.getItem(CREATED_KEY));
+    this.ageAt = null;
+    this.ageTask = null;
     this.opened = new Set();
     this.previous = undefined;
     this.scrolledTo = undefined;
@@ -216,6 +222,7 @@ export default class SpaceGroups extends View {
     let redraw = false;
     this.askGit(cx, all, ms);
     this.keepFinished(cx, all, ms);
+    if (this.keepCreated(cx, all, ms)) redraw = true;
 
     const colors = spaceColors(shared(COLORS_KEY), all, ms);
     if (colors.changed) setShared(COLORS_KEY, colors.colors);
@@ -295,6 +302,27 @@ export default class SpaceGroups extends View {
       this.fadeAt = null;
       cx.notify();
     });
+  }
+
+  keepCreated(cx, all, ms) {
+    // Terminals change far more often than spaces, so they are read only for a space without a time.
+    const found = lacksRecord(this.created, all) ? terminals() : [];
+    const created = noteCreated({ created: this.created, spaces: all, panes: panes(), terminals: found, complete: listed(all, ms) });
+    const changed = created !== this.created;
+    if (changed) {
+      this.created = created;
+      localStorage.setItem(CREATED_KEY, JSON.stringify(created));
+    }
+    const at = nextAgeChange(Object.values(created), Date.now());
+    if (at !== this.ageAt) {
+      this.ageTask?.cancel();
+      this.ageAt = at;
+      this.ageTask = at === null ? null : cx.timer.after(dueIn(at, Date.now()), (cx) => {
+        this.ageAt = null;
+        cx.notify();
+      });
+    }
+    return changed;
   }
 
   armDue(cx, due) {
@@ -472,11 +500,10 @@ export default class SpaceGroups extends View {
   }
 
   spaceRow(t, m, row, more) {
-    const s = m.byId.get(row.id);
-    const fact = this.facts[row.id];
-    const d = detailParts({
-      name: row.name, named: s?.named ?? false, branch: row.branch, repo: fact?.repo ?? null, ahead: row.ahead, behind: row.behind,
-    });
+    const work = workParts(row);
+    const made = this.created[row.id];
+    const old = made === undefined ? null : Date.now() - made;
+    const hover = this.drag?.moving ? "" : hoverText({ ...row, repo: this.facts[row.id]?.repo ?? null, made: old === null ? null : ageWords(old) });
     const left = 8 + (row.group ? INSET : 0);
     const fade = (el) => (row.aside ? el.opacity(ASIDE_OPACITY) : el);
     const status = statusIcon(t, row.status === "idle" && m.finished.has(row.id) ? "finished" : row.status);
@@ -485,14 +512,15 @@ export default class SpaceGroups extends View {
       .when(row.active, (el) => el.bg(t.selected))
       .when(!row.active, (el) => el.hover((s) => s.bg(t.hover)))
       .when(this.drag?.moving === true && isDraggedRow(row, this.drag), (el) => el.opacity(0.4))
+      .when(hover !== "", (el) => el.tooltip(hover))
       .when(row.group !== null, (el) => el.child(groupLine(t, row)))
       .when(row.child, (el) => el.children(worktreeLines(t, row, left + STATUS_SIZE / 2, more)))
       .child(fadesIcon(row.status) ? fade(status) : status)
-      .child(fade(div().flex_shrink_1().min_w(0).truncate().text_color(t.foreground).child(row.name)))
+      .child(fade(div().flex_shrink_1().min_w(0).truncate().text_color(t.foreground).child(row.title)))
       .child(div().flex_1().min_w(0))
-      .when(d.text !== "", (el) => el.child(fade(div().flex_shrink_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(d.text))))
-      .when(d.ahead !== null, (el) => el.child(fade(div().flex_none().text_size(12).text_color(t.ansi2).child(d.ahead))))
-      .when(d.behind !== null, (el) => el.child(fade(div().flex_none().text_size(12).text_color(t.ansi1).child(d.behind))))
+      .when(work.length > 0, (el) => el.child(h_flex().flex_none().gap(6)
+        .children(work.map(({ text, color }) => fade(div().text_size(12).text_color(t[color]).child(text))))))
+      .child(fade(div().flex_none().w(AGE_WIDTH).text_right().text_size(12).text_color(t.dim).children(old === null ? [] : [age(old)])))
       .on_click(() => this.click(row.key, () => run("space.select", { id: row.id })))
       .on_mouse_down("left", (e, cx) => this.press(row, e, cx))
       .on_mouse_down("right", own(() => this.openSpaceMenu(row, m)));
@@ -561,7 +589,7 @@ export default class SpaceGroups extends View {
     return div().id(`row:${row.key}`).relative().h(ROW_H).flex_none().mx(6).rounded(6).flex().items_center().justify_center()
       .when(row.active, (el) => el.bg(t.selected))
       .when(!row.active, (el) => el.hover((s) => s.bg(t.hover)))
-      .tooltip(row.name)
+      .tooltip(row.title)
       .when(row.group !== null, (el) => el.child(groupLine(t, row)))
       .child(row.aside ? mark(t, row).opacity(ASIDE_OPACITY) : mark(t, row))
       .on_click(() => run("space.select", { id: row.id }))

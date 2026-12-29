@@ -9,8 +9,6 @@ export const LIST_WIDTH = 240;
 export const MENU_ITEM = 26;
 export const MENU_SEPARATOR = 9;
 export const MENU_PADDING = 4;
-// The person's default branch says nothing worth the room, as in the built-in view.
-const QUIET_BRANCHES = ["main", "master"];
 const GROUP_DOT_STATUSES = ["blocked", "done", "working"];
 export const MARK_DARK = "#1f2329";
 export const ASIDE_OPACITY = 0.45;
@@ -54,15 +52,25 @@ export function repoName(repo) {
   return dir.slice(dir.lastIndexOf("/") + 1) || null;
 }
 
-export function detailParts({ name, named, branch, repo, ahead, behind }) {
-  const label = branch === null ? (repo ? "(detached)" : null) : QUIET_BRANCHES.includes(branch) ? null : branch;
-  const base = repoName(repo);
-  const prefix = named && base && base !== name ? base : null;
-  return {
-    text: [prefix, label].filter(Boolean).join(" · "),
-    ahead: ahead > 0 ? `↑${ahead}` : null,
-    behind: behind > 0 ? `↓${behind}` : null,
-  };
+// Herdr calls a space nobody named after its repository, so all its worktrees would read the same.
+export function titleOf({ name, named, branch, linked }) {
+  return linked && !named && branch ? branch : name;
+}
+
+export function workParts({ changed, ahead, behind }) {
+  return [["±", changed, "ansi3"], ["↑", ahead, "ansi2"], ["↓", behind, "ansi1"]]
+    .filter(([, count]) => count > 0)
+    .map(([sign, count, color]) => ({ text: `${sign}${count}`, color }));
+}
+
+const counted = (count, one, rest = "") => (count > 0 ? `${count} ${one}${count === 1 ? "" : "s"}${rest}` : null);
+
+export function hoverText({ repo, branch, changed, ahead, behind, made }) {
+  return [
+    repo ? `${repoName(repo)} · ${branch ?? "(detached)"}` : null,
+    counted(changed, "uncommitted file"), counted(ahead, "commit", " to push"), counted(behind, "commit", " to pull"),
+    made,
+  ].filter(Boolean).join("\n");
 }
 
 export function colorValue(value, theme) {
