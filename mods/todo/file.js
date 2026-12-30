@@ -2,7 +2,8 @@
 // A list file is split on "\n" and each line keeps its "\r", so a line no edit touches never changes.
 
 const ITEM = /^- \[([ xX])\](?: (.*))?$/;
-const DONE_NOTE = /\s*<!--\s*done:\s*(.*?)\s*-->\s*$/;
+// The time cannot run past a -->: of two notes on one line only the last is the done note, and the first stays text.
+const DONE_NOTE = /\s*<!--\s*done:\s*((?:(?!-->).)*?)\s*-->\s*$/;
 const OWNER = /^<!--\s*(project|space):\s*(.*?)\s*-->\s*$/;
 const TITLE = /^# (.*)$/;
 const UNDER_AN_ITEM = /^[ \t]+\S/;

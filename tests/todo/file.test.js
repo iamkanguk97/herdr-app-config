@@ -171,3 +171,16 @@ test("a done time is written in local time with its offset", () => {
 test("what was read back from an added item is what was typed", () => {
   assert.deepEqual(texts(addItem(EXAMPLE, "third")), ["README에 할 일 패널 설명 쓰기", "패널 너비 정하기", "third"]);
 });
+
+test("words typed after a done note stay when the to-do is opened, finished and opened again", () => {
+  const first = "<!-- done: 2026-12-01T10:00:00+09:00 -->";
+  const start = `- [x] foo ${first} trailing words\n`;
+  const opened = setDone(start, ref(start.trimEnd()), null);
+  assert.equal(opened, `- [ ] foo ${first} trailing words\n`);
+  const finished = setDone(opened, ref(opened.trimEnd()), "2026-12-30T11:02:00+09:00");
+  assert.equal(finished, `- [x] foo ${first} trailing words <!-- done: 2026-12-30T11:02:00+09:00 -->\n`);
+  const [item] = parse(finished).items;
+  assert.equal(item.text, `foo ${first} trailing words`);
+  assert.equal(item.doneAt, Date.parse("2026-12-30T11:02:00+09:00"));
+  assert.equal(setDone(finished, ref(finished.trimEnd()), null), opened);
+});
