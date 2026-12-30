@@ -39,24 +39,45 @@ export function reset(options) {
     keyboard: null,
     // Set by a harness: Herdr re-renders mods when its live data or shared state changes.
     changed: () => {},
+    // The mod under test: `<mod>.<command>` reaches its nextCommand().
+    mod: "space-groups",
+    // The layout tree with its clicks, for a test that shows and hides blocks.
+    layout: null,
+    checking: false,
   });
 }
 reset({});
 
+function nodeOf(node, id) {
+  if (!node || typeof node !== "object") return null;
+  if (node.id === id) return node;
+  for (const child of node.children ?? []) {
+    const found = nodeOf(child, id);
+    if (found) return found;
+  }
+  return null;
+}
+
 export const layoutOptions = () => host.options;
-export const layout = () => ({ theme: null });
+export const layout = () => host.layout ?? { theme: null };
 export const shared = (key) => host.shared[key];
 export const setShared = (key, value) => {
   host.shared[key] = value;
   host.writes.push([key, value]);
   host.changed();
 };
-export const checking = () => false;
+export const checking = () => host.checking;
 export const themes = () => [];
 export const run = (name, args) => {
   host.runs.push([name, args]);
-  if (name.startsWith("space-groups.")) for (const resolve of host.waiting.splice(0)) resolve(name.slice("space-groups.".length));
+  if (name.startsWith(`${host.mod}.`)) for (const resolve of host.waiting.splice(0)) resolve(name.slice(host.mod.length + 1));
   if (name === "pane.focus") host.keyboard = args;
+  const shows = /^layout\.(toggle|show|hide)$/.exec(name);
+  const node = shows ? nodeOf(host.layout, args.id) : null;
+  if (node) {
+    node.hidden = shows[1] === "toggle" ? node.hidden !== true : shows[1] === "hide";
+    host.changed();
+  }
   if (name === "space.move" && host.applyMoves) {
     const rest = host.spaces.filter((s) => s.id !== args.id);
     rest.splice(args.index - 1, 0, host.spaces.find((s) => s.id === args.id));
