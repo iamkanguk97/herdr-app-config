@@ -2,6 +2,7 @@
   "id": "root",
   "type": "row",
   "title": "Seasons lab",
+  "toast": "agent-cards",
   "divider": { "width": 1, "color": "border" },
   "options": {
     "season": {
@@ -72,6 +73,7 @@
         {
           "id": "main",
           "type": "block",
+          "floating": [{ "id": "agent-cards", "content": { "mod": "agent-cards" }, "edge": "top", "align": "end" }],
           "content": {
             "tab": "active",
             "pane": {

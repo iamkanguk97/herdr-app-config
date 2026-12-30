@@ -61,7 +61,7 @@ When an agent finishes or waits for you and Herdr is not the active window, a ma
 | an agent waits for you | Herdr App needs you | (space name)에 도움을 주세요. ("please help in this space") |
 
 - The first time, macOS asks whether Herdr may send notifications. They appear only if you allow it. The question stays for ten minutes. If you missed it, turn them on in System Settings > Notifications > Herdr.
-- Nothing is sent while you are using Herdr. Herdr's own notification in the window and its sound stay as they are.
+- Nothing is sent while you are using Herdr. Inside the window, agent notifications appear as cards at the top right, and their sound stays as it is.
 - The agents are checked every two seconds, so a notification can come a little late.
 - Clicking a notification brings Herdr to the front.
 - macOS shows the name and logo of the app that sent a notification. So this mod makes a small notifier app with Herdr's name and logo in `data/away-alert/` of the Herdr home. It uses only commands that come with macOS and copies the logo from your installed Herdr. It is not an official Herdr app.
