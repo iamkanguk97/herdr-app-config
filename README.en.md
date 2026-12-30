@@ -2,10 +2,11 @@
 
 [한국어](README.md)
 
-My setup for the [Herdr](https://herdr.dev) app. For now it holds two things:
+My setup for the [Herdr](https://herdr.dev) app. For now it holds three things:
 
 - **Seasons**: the window's colors follow the season, and cherry petals, fireflies, maple leaves or snow drift over the window.
 - **Space groups**: the sidebar's spaces go in groups with a name and a color.
+- **To-dos**: a panel on the right of the window keeps a to-do list for each project.
 
 > Work in progress. A window layout, panels and keys come later. `seasons-lab` is a temporary layout for trying these, and the seasonal theme colors are a first draft.
 
@@ -49,6 +50,53 @@ Choose from the + menu. Right-clicking an empty part of the list opens the same 
 | `Set default folder…` | sets the default folder, which is then shown beside `New space` |
 
 A new space made here goes at the end of the list, except one in a worktree, which goes under its main checkout's space. `New space` on a group's row opens in the same default folder. In a group on another computer it is made on that computer, without the default folder. `cmd-n` is still Herdr's own command and does not use the default folder.
+
+## To-dos
+
+In the `seasons-lab` layout a `Todo` button sits at the right end of the tab row. It opens a to-do panel on the right of the window, and closes it again. When the panel opens, the add field takes the keyboard so you can type at once. Esc gives the keyboard back to the terminal.
+
+- **One list per project**: the panel shows the list of the project of the space in view. The project is the git repository the space's terminals are in. A space opened in a worktree uses the same list as its main checkout. A space with no terminal in a repository has a list of its own.
+- **Add**: type in the field and press Enter. `#project-name` at the very start or the very end files the to-do under that project. Type `#` at the end and the names you can pick show under the field.
+- **Finish**: click the circle before a row and it moves down to `Done`. Click the check in `Done` and it moves back up.
+- **Edit**: press twice on the text and the row turns into a field. Enter, or a press anywhere else, saves. Esc, or an emptied field, keeps the old text.
+- **Remove**: hover a row and × shows at its right. A click removes the to-do at once.
+- **All**: shows the to-dos of every list, with the project's name at the right of each row. A to-do added here still goes to the project of the space in view.
+- **Done**: shows the five finished most recently. `Show 10 more` adds ten at a time. `Clear` turns into `Clear 12?`, and removes the finished to-dos only when clicked again within 3 seconds. In `All` it removes them from every list.
+- **Circle color**: the color the sidebar gives the space that uses the project. With no such space open, the circle is gray.
+
+### Key
+
+No key is set. To use one, add a line under `layout:seasons-lab` in `keys.json`. While the tab row is hidden, the key does nothing.
+
+```json
+"layout:seasons-lab": {
+  "cmd-shift-t": "todo-button.toggle"
+}
+```
+
+### List files
+
+The lists are Markdown files in `~/.local/share/herdr-todo/`, one per project, named after the project.
+
+```markdown
+# herdr-app-config
+<!-- project: /Users/me/dev/herdr-app-config -->
+
+- [ ] Describe the to-do panel in the README
+- [x] Settle the panel's width <!-- done: 2026-12-30T11:02:00+09:00 -->
+```
+
+- The second line says whose list it is: `project: folder` for a repository, `space: id` for a space's own list. You can rename the file.
+- You can edit a file in any editor. The panel watches the folder and reads a changed file again.
+- The panel changes to-do lines only and leaves every other line alone. Indented lines under a to-do belong to it, and are removed with it.
+- The panel writes a file only while it still holds the text the panel read. If the file changed in between, the panel reads it again and makes the same change again. After three tries it posts a notification and leaves the file as it is.
+
+### Limits
+
+- Only spaces on this computer are handled. While a space on another computer is in view, `Other computer` stands in the project tab's place and only `All` is shown. To add a to-do then, name a project with `#project-name`.
+- A removed to-do, and the to-dos removed by `Clear`, cannot be brought back.
+- A space's project comes from the folders its terminals are in now: the first repository found, in tab order.
+- A file the panel cannot read, such as one larger than 1 MiB, shows as an error in the panel. Until it is fixed or moved away, the panel makes no new list file. Lists that already exist still take to-dos.
 
 ## Install
 
@@ -135,6 +183,7 @@ It removes only the files listed in `.herdr-app-config.files`, after switching t
 - your choices in `settings.json`, and `settings.json.bak`
 - what Herdr saved: the layout's state in `layouts/.state/`, and `seasons.current` and `seasons.applied` in `shared.json`
 - space groups: `space-groups.groups` (the groups), `space-groups.folder` (the default folder) and `space-groups.aside` (the spaces set aside) in `shared.json`, and `data/space-groups/` (which groups are folded, when you saw that an agent finished, and when each space was made)
+- to-dos: the list files in `~/.local/share/herdr-todo/`, `todo.opened` in `shared.json` (when the button last opened the panel), and `data/todo/` (the tab you chose, and whether `Done` is folded)
 
 ## Development
 
@@ -142,6 +191,8 @@ It removes only the files listed in `.herdr-app-config.files`, after switching t
 npm test                       # Node 22 or later; the install-screen tests are skipped without python3
 herdr-app check mods/seasons
 herdr-app check mods/space-groups
+herdr-app check mods/todo-button
+herdr-app check mods/todo
 ./install.sh --yes             # copy your edits into the Herdr home
 ```
 
@@ -161,6 +212,13 @@ herdr-app check mods/space-groups
 | `mods/space-groups/finished.js` | remembers when you saw that an agent finished, and decides how long the gray badge shows |
 | `mods/space-groups/rows.js`, `view.js`, `menu.js`, `fold.js`, `colors.js` | the list's rows, how they look, menus, folding and colors |
 | `mods/space-groups/main.js` | connects these to Herdr and draws the list |
+| `mods/todo-button/main.js`, `shown.js` | draws the `Todo` button at the right of the tab row, and opens and closes the to-do panel |
+| `mods/todo/file.js` | reads a list file's text and makes the new text for one changed to-do |
+| `mods/todo/names.js` | names the files and reads `#project-name` |
+| `mods/todo/projects.js` | decides which project's list a space uses |
+| `mods/todo/lists.js` | turns the list files into the rows the panel shows |
+| `mods/todo/store.js` | writes a file only against the text that was read |
+| `mods/todo/main.js` | connects these to Herdr and draws the panel |
 
 - Herdr's native motion (`transition`, `loop`, `spin`) moves the particles. The mod renders only when particles change, about every 1.5 seconds.
 - Other mods can read the current season with `shared("seasons.current")`.
@@ -170,6 +228,7 @@ herdr-app check mods/space-groups
 - The code was written from the documentation Herdr provides (`AGENTS.md`, `herdr.d.ts`, `gpui-kit.d.ts`).
 - The idea of drawing effects over the whole window comes from [speardragon/herdr-app-config](https://github.com/speardragon/herdr-app-config): a floating block of no size whose particles overflow it, and the window size read from `window.json`.
 - Space groups take their idea from Chrome's tab groups. The list looks and behaves like Herdr's own Spaces list; parts of that mod's code were read to check how it behaves, and none was copied.
+- The to-do panel's features were chosen after looking at `over9k-todo` in [herunan/herdr-over9k](https://github.com/herunan/herdr-over9k) (MIT). While designing, that repository's `README.md`, `over9k-todo/RECIPE.md`, `LICENSE`, `preview.png`, `todo-core.js` and `todo-hook.sh` were read. Its panel code, `main.js`, and `todo.sh`, `setup.sh` and `todo-cross.py` were not opened. No code was taken; this one was written new.
 - The particle shapes and icons (SVG) were drawn for this repository.
 
 ## License
