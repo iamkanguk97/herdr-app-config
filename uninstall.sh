@@ -10,7 +10,7 @@ usage() {
 Usage: uninstall.sh
 
 Removes the files install.sh put into the Herdr home (HERDR_APP_HOME, else
-~/.config/herdr-app) and nothing else. Your choices in settings.json and what
+~/.config/herdr-app) and the notifier app made from them, and nothing else. Your choices in settings.json and what
 Herdr saved for the layout stay.
 EOF
 }
@@ -69,6 +69,9 @@ main() {
   while IFS= read -r f; do files+=("$f"); done <"$manifest"
   remove "${files[@]}"
   rm -f "$manifest"
+  # Built by mods/away-alert on this computer, so it is not in the manifest.
+  rm -rf "$home/data/away-alert/Herdr.app" "$home/data/away-alert/Herdr.app.sum"
+  rmdir "$home/data/away-alert" 2>/dev/null || true
   printf 'Removed %s files from %s\n' "${#files[@]}" "$home"
   printf 'Left as they are: your choices in settings.json, and what Herdr saved for the layout.\n'
 }

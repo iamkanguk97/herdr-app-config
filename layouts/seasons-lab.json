@@ -47,7 +47,10 @@
       ]
     }
   },
-  "floating": [{ "id": "seasons", "content": { "mod": "seasons" }, "edge": "top", "align": "start" }],
+  "floating": [
+    { "id": "seasons", "content": { "mod": "seasons" }, "edge": "top", "align": "start" },
+    { "id": "away-alert", "content": { "mod": "away-alert" }, "edge": "top", "align": "end" }
+  ],
   "children": [
     {
       "id": "sidebar",
