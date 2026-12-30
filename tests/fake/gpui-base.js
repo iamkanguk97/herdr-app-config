@@ -13,10 +13,11 @@ export const ScrollHandle = {
 };
 
 export const InputState = {
-  new: ({ value = "" } = {}) => {
+  new: ({ value = "", placeholder } = {}) => {
     let text = value;
     const handlers = {};
-    return {
+    const state = {
+      placeholder,
       value: () => text,
       set_value: (next) => {
         text = next;
@@ -25,13 +26,25 @@ export const InputState = {
         handlers[event] = handler;
         return true;
       },
-      emit: (event) => handlers[event]?.({}, {}),
-      focus: () => {},
-      blur: () => {},
-      set_selected_range: () => {},
-      release: () => true,
+      // A test passes the harness's cx when the handler redraws or starts work.
+      emit: (event, cx = {}) => handlers[event]?.({}, cx),
+      focus: () => {
+        host.typing = state;
+      },
+      blur: () => {
+        if (host.typing === state) host.typing = null;
+      },
+      set_selected_range: (range) => {
+        state.range = range;
+      },
+      release: () => {
+        state.released = true;
+        return true;
+      },
     };
+    return state;
   },
 };
 
-export const Input = { new: () => element("input") };
+// `src` is the state the field shows, so a test can type into what it finds in the tree.
+export const Input = { new: (state) => element("input", state) };

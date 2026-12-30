@@ -44,6 +44,21 @@ export function reset(options) {
     // The layout tree with its clicks, for a test that shows and hides blocks.
     layout: null,
     checking: false,
+    // path -> text, or { error } for a file whose read rejects. null: every read answers windowJson.
+    files: null,
+    fileReads: [],
+    fileWrites: [],
+    // Runs once a read has answered, as another program writing in between would.
+    afterRead: null,
+    findFails: false,
+    watchFails: false,
+    watches: [],
+    // What another program changing files under a watched folder does.
+    touch: (paths) => {
+      for (const watch of host.watches.splice(0)) watch.resolve(paths);
+    },
+    // The InputState that has the keyboard, or null.
+    typing: null,
   });
 }
 reset({});
@@ -97,7 +112,33 @@ export const pickFolder = (options) => {
 export const home = () => "/home/me";
 export const settings = () => host.settings;
 export const window = () => host.window;
-export const readTextFile = async () => host.windowJson;
+const held = (path) => (Object.hasOwn(host.files, path) ? host.files[path] : null);
+export const readTextFile = async (path) => {
+  if (host.files === null) return host.windowJson;
+  host.fileReads.push(path);
+  const file = held(path);
+  host.afterRead?.(path);
+  if (file !== null && typeof file === "object") throw new Error(file.error);
+  return file;
+};
+export const writeTextFile = async (path, text, expected) => {
+  if (held(path) !== expected) throw new Error("the file is not what was read");
+  host.files[path] = text;
+  host.fileWrites.push([path, text, expected]);
+  host.touch([path]);
+  return null;
+};
+export const watchFolder = (dir) => {
+  let resolve;
+  const watch = host.watchFails ? Promise.reject(new Error("the folder cannot be watched")) : new Promise((r) => { resolve = r; });
+  const entry = { dir, resolve: (paths) => resolve?.(paths) };
+  if (!host.watchFails) host.watches.push(entry);
+  watch.cancel = () => {
+    host.watches = host.watches.filter((w) => w !== entry);
+    entry.resolve([]);
+  };
+  return watch;
+};
 export const appHome = () => "/herdr";
 export const spaces = () => host.spaces;
 export const agents = () => host.agents;
@@ -126,7 +167,14 @@ const CLEAN = { code: 0, stdout: "", stderr: "" };
 export const exec = async (command, args, options) => {
   host.execs.push([command, args, options]);
   if (command === "herdr-app") return host.herdrApp(args);
-  const repo = host.git[options?.cwd];
+  if (command === "find") {
+    if (host.findFails) throw new Error("find cannot start");
+    const inside = (path) => path.startsWith(`${args[0]}/`) && !path.slice(args[0].length + 1).includes("/") && path.endsWith(".md");
+    const paths = Object.keys(host.files ?? {}).filter(inside);
+    if (paths.length === 0) return { code: 1, stdout: "", stderr: "find: No such file or directory" };
+    return { code: 0, stdout: paths.map((path) => `${path}\0`).join(""), stderr: "" };
+  }
+  const repo = host.git[args[0] === "-C" ? args[1] : options?.cwd];
   const result = typeof repo === "string" || !repo ? repo
     : args.includes("--show-toplevel") ? repo.toplevel : args.includes("--git-common-dir") ? repo.common
     : args.includes("symbolic-ref") ? repo.branch ?? MAIN_BRANCH : args.includes("status") ? repo.changes ?? CLEAN
