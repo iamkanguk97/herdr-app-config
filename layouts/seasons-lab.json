@@ -2,6 +2,7 @@
   "id": "root",
   "type": "row",
   "title": "Seasons lab",
+  "toast": "agent-cards",
   "divider": { "width": 1, "color": "border" },
   "options": {
     "season": {
@@ -47,7 +48,10 @@
       ]
     }
   },
-  "floating": [{ "id": "seasons", "content": { "mod": "seasons" }, "edge": "top", "align": "start" }],
+  "floating": [
+    { "id": "seasons", "content": { "mod": "seasons" }, "edge": "top", "align": "start" },
+    { "id": "away-alert", "content": { "mod": "away-alert" }, "edge": "top", "align": "end" }
+  ],
   "children": [
     {
       "id": "sidebar",
@@ -69,6 +73,7 @@
         {
           "id": "main",
           "type": "block",
+          "floating": [{ "id": "agent-cards", "content": { "mod": "agent-cards" }, "edge": "top", "align": "end" }],
           "content": {
             "tab": "active",
             "pane": {

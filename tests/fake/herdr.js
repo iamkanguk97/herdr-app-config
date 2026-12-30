@@ -20,6 +20,8 @@ export function reset(options) {
     // folder -> { toplevel, common, counts, branch, changes, remotes, unpushed } as ExecResults; a folder not listed is not a repository.
     git: {},
     execs: [],
+    // command -> the ExecResult it answers with, for commands other than git.
+    answers: {},
     // What `herdr-app <args>` answers: an ExecResult, or a throw when it cannot start.
     herdrApp: async () => ({ code: 0, stdout: "{}", stderr: "" }),
     runs: [],
@@ -105,6 +107,7 @@ const CLEAN = { code: 0, stdout: "", stderr: "" };
 export const exec = async (command, args, options) => {
   host.execs.push([command, args, options]);
   if (command === "herdr-app") return host.herdrApp(args);
+  if (command in host.answers) return host.answers[command];
   const repo = host.git[options?.cwd];
   const result = typeof repo === "string" || !repo ? repo
     : args.includes("--show-toplevel") ? repo.toplevel : args.includes("--git-common-dir") ? repo.common

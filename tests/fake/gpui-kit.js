@@ -20,3 +20,4 @@ export function element(kind, src) {
 
 export const div = () => element("div");
 export const svg = (src) => element("svg", src);
+export const image = (src) => element("image", src);
