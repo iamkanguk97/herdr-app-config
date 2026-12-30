@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { gitArgs, rootOf, foldersOf, projectOf, ownerKey, unasked } from "../../mods/todo/projects.js";
+import { gitArgs, rootOf, foldersOf, projectOf, projectsOf, ownerKey, unasked } from "../../mods/todo/projects.js";
 import { space, list } from "../space-groups/fixtures.js";
 
 const ok = (stdout) => ({ code: 0, stdout, stderr: "" });
@@ -92,4 +92,44 @@ test("git is asked about this computer's folders it has not answered for, the sh
   const panes = [pane("t1", "/one"), pane("t1", "/shared"), pane("t2", "/two"), pane("t2", "/shared"), pane("vps/t3", "/far")];
   assert.deepEqual(unasked(spaces, panes, {}), ["/two", "/shared", "/one"]);
   assert.deepEqual(unasked(spaces, panes, { "/two": false, "/one": "/one" }), ["/shared"]);
+});
+
+const APP = { kind: "project", key: "project:/dev/app", folder: "/dev/app", name: "app" };
+
+test("a folder git did not answer for is passed over, and the answer says it is not sure", () => {
+  const s = space("w1", { name: "blog", tabs: tabs("t1", "t2") });
+  assert.deepEqual(projectOf(s, [pane("t1", "/a")], { "/a": null }), { kind: "space", key: "space:w1", id: "w1", name: "blog", unsure: true });
+  assert.deepEqual(projectOf(s, [pane("t1", "/a"), pane("t2", "/dev/app")], { "/a": null, "/dev/app": "/dev/app" }), { ...APP, unsure: true });
+  assert.deepEqual(projectOf(s, [pane("t1", "/dev/app"), pane("t2", "/a")], { "/a": null, "/dev/app": "/dev/app" }), APP);
+  assert.deepEqual(unasked(list(s), [pane("t1", "/a")], { "/a": null }), []);
+});
+
+test("while git has not answered, or could not, a space stays on the project it had", () => {
+  const s = space("w1", { name: "blog", tabs: tabs("t1") });
+  const before = projectsOf(list(s), [pane("t1", "/dev/app")], { "/dev/app": "/dev/app" });
+  assert.deepEqual(before, { projects: { w1: APP }, settled: { w1: APP } });
+  const asking = projectsOf(list(s), [pane("t1", "/dev/app/src")], { "/dev/app": "/dev/app" }, before.settled);
+  assert.deepEqual(asking, { projects: { w1: APP }, settled: { w1: APP } });
+  const failed = projectsOf(list(s), [pane("t1", "/dev/app/src")], { "/dev/app": "/dev/app", "/dev/app/src": null }, asking.settled);
+  assert.deepEqual(failed, { projects: { w1: APP }, settled: { w1: APP } });
+});
+
+test("with no project from before, a space waits for git, and is on its own list when git could not answer", () => {
+  const s = space("w1", { name: "blog", tabs: tabs("t1") });
+  assert.deepEqual(projectsOf(list(s), [pane("t1", "/a")], {}), { projects: { w1: { kind: "pending" } }, settled: {} });
+  const own = { kind: "space", key: "space:w1", id: "w1", name: "blog", unsure: true };
+  assert.deepEqual(projectsOf(list(s), [pane("t1", "/a")], { "/a": null }), { projects: { w1: own }, settled: {} });
+});
+
+test("git's answer replaces the project a space had, also when the answer is no repository", () => {
+  const s = space("w1", { name: "blog", tabs: tabs("t1") });
+  const own = { kind: "space", key: "space:w1", id: "w1", name: "blog" };
+  assert.deepEqual(projectsOf(list(s), [pane("t1", "/tmp")], { "/tmp": false }, { w1: APP }), { projects: { w1: own }, settled: { w1: own } });
+});
+
+test("a space kept on its own list while git is asked shows the name the space has now, and a closed space is forgotten", () => {
+  const renamed = space("w1", { name: "notes", tabs: tabs("t1") });
+  const own = { kind: "space", key: "space:w1", id: "w1", name: "blog" };
+  const now = projectsOf(list(renamed), [pane("t1", "/new")], {}, { w1: own, gone: APP });
+  assert.deepEqual(now, { projects: { w1: { ...own, name: "notes" } }, settled: { w1: { ...own, name: "notes" } } });
 });

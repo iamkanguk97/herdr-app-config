@@ -38,14 +38,35 @@ export function foldersOf(space, panes) {
   return [...new Set(folders)];
 }
 
+// known[folder]: the project's folder, false when git says the folder is in no repository, null when git did not answer.
+// `unsure` marks an answer that passed over a folder git did not answer for.
 export function projectOf(space, panes, known) {
   if (space.machine !== null) return { kind: "remote" };
+  let passed = false;
+  const sureness = () => (passed ? { unsure: true } : {});
   for (const folder of foldersOf(space, panes)) {
     if (!Object.hasOwn(known, folder)) return { kind: "pending" };
     const root = known[folder];
-    if (root !== false) return { kind: "project", key: `project:${root}`, folder: root, name: baseName(root) };
+    if (root === null) passed = true;
+    else if (root !== false) return { kind: "project", key: `project:${root}`, folder: root, name: baseName(root), ...sureness() };
   }
-  return { kind: "space", key: `space:${space.id}`, id: space.id, name: space.name };
+  return { kind: "space", key: `space:${space.id}`, id: space.id, name: space.name, ...sureness() };
+}
+
+// Each space's project, and what to pass back in as `before` the next time. While git has not answered for a
+// space's folders, or could not, the space stays on the project it had.
+export function projectsOf(spaces, panes, known, before = {}) {
+  const projects = {};
+  const settled = {};
+  for (const space of spaces) {
+    const now = projectOf(space, panes, known);
+    const had = before[space.id];
+    const waiting = now.kind === "pending" || now.unsure === true;
+    const shown = !waiting || !had ? now : had.kind === "space" ? { ...had, name: space.name } : had;
+    projects[space.id] = shown;
+    if (shown.kind !== "pending" && shown.unsure !== true) settled[space.id] = shown;
+  }
+  return { projects, settled };
 }
 
 export function ownerKey(owner) {

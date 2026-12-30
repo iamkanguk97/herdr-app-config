@@ -28,11 +28,17 @@ export const InputState = {
       },
       // A test passes the harness's cx when the handler redraws or starts work.
       emit: (event, cx = {}) => handlers[event]?.({}, cx),
+      // The blur event comes after the call, as focus moves away, not inside it.
       focus: () => {
+        const before = host.typing;
+        if (before === state) return;
         host.typing = state;
+        if (before) host.events.push((cx) => before.emit("blur", cx));
       },
       blur: () => {
-        if (host.typing === state) host.typing = null;
+        if (host.typing !== state) return;
+        host.typing = null;
+        host.events.push((cx) => state.emit("blur", cx));
       },
       set_selected_range: (range) => {
         state.range = range;

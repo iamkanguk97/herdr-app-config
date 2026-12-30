@@ -68,6 +68,9 @@ export function mountView(ViewClass) {
       if (guard > 1000) throw new Error("renders do not settle");
       await new Promise((resolve) => setImmediate(resolve));
       if (errors.length) throw errors[0];
+      const events = host.events.splice(0);
+      for (const deliver of events) deliver(cx);
+      if (events.length > 0) continue;
       if (!dirty) return;
       dirty = false;
       render();

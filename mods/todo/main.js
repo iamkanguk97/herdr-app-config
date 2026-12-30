@@ -5,7 +5,7 @@ import {
 } from "herdr";
 import { cleanBody, addItem, setDone, editItem, removeItem, clearDone, setTitle, stamp } from "./file.js";
 import { parseAdd, suggest, complete } from "./names.js";
-import { gitArgs, rootOf, projectOf, unasked } from "./projects.js";
+import { gitArgs, rootOf, projectsOf, unasked } from "./projects.js";
 import { readLists, listFor, rowsOf, shownDone, knownProjects, colorsOf } from "./lists.js";
 import { findArgs, readFind, applyChange, createList } from "./store.js";
 import { isShown } from "./shown.js";
@@ -24,6 +24,8 @@ const JUST_OPENED = 2000;
 const CONFIRM = 3000;
 const MORE = 10;
 const RETRY_WATCH = 5000;
+// The least time from one read of the folder to the next that a watch brings on.
+const LOAD_GAP = 250;
 const ROUNDS = 3;
 const ROW_H = 28;
 
@@ -46,8 +48,8 @@ export default class Todo extends View {
     this.wake = null;
     this.reloadAsked = false;
     this.known = {};
+    this.settled = {};
     this.asking = false;
-    this.unsure = new Set();
     this.recheck = new Set();
     this.tab = localStorage.getItem(TAB_KEY) === "all" ? "all" : "project";
     this.folded = localStorage.getItem(FOLD_KEY) === "1";
@@ -86,6 +88,7 @@ export default class Todo extends View {
   async follow(cx) {
     for (;;) {
       this.reloadAsked = false;
+      const began = Date.now();
       try {
         this.watch = watchFolder(this.dir);
       } catch {
@@ -94,15 +97,24 @@ export default class Todo extends View {
       const changed = this.watch ? this.watch.then((paths) => paths, () => null) : Promise.resolve(null);
       await this.load(cx);
       const paths = await changed;
-      // No paths and nobody asked: the folder cannot be watched yet, so it is looked at again later, not at once.
-      if ((paths === null || paths.length === 0) && !this.reloadAsked) {
-        await new Promise((resolve) => {
-          this.wake = resolve;
-          cx.timer.after(RETRY_WATCH, resolve);
-        });
-        this.wake = null;
-      }
+      if (this.reloadAsked) continue;
+      // Never at once, so this cannot become a busy loop: a watch that reported a change waits out the gap, and
+      // one that reported none (the folder cannot be watched yet) is tried again later.
+      const wait = Array.isArray(paths) && paths.length > 0 ? LOAD_GAP - (Date.now() - began) : RETRY_WATCH;
+      if (wait > 0) await this.pause(cx, wait);
     }
+  }
+
+  // A wait that reload() cuts short.
+  pause(cx, ms) {
+    return new Promise((resolve) => {
+      const timer = cx.timer.after(ms, () => this.wake?.());
+      this.wake = () => {
+        this.wake = null;
+        timer.cancel();
+        resolve();
+      };
+    });
   }
 
   reload() {
@@ -139,12 +151,8 @@ export default class Todo extends View {
         if (folder === undefined) break;
         this.recheck.delete(folder);
         const root = await this.ask(folder);
-        if (root !== null) this.known[folder] = root;
-        else {
-          // git did not answer: the answer from before stays, and with none the folder counts as no repository.
-          this.unsure.add(folder);
-          if (!Object.hasOwn(this.known, folder)) this.known[folder] = false;
-        }
+        // null: git did not answer. The folder is not asked again until the panel is shown again.
+        if (root !== null || !Object.hasOwn(this.known, folder)) this.known[folder] = root;
         cx.notify();
       }
       this.asking = false;
@@ -164,7 +172,8 @@ export default class Todo extends View {
   model() {
     const all = spaces();
     const ps = panes();
-    const projects = Object.fromEntries(all.map((s) => [s.id, projectOf(s, ps, this.known)]));
+    const { projects, settled } = projectsOf(all, ps, this.known, this.settled);
+    this.settled = settled;
     const active = all.find((s) => s.active);
     const current = active ? projects[active.id] : null;
     const currentKey = hasList(current) ? current.key : null;
@@ -204,8 +213,7 @@ export default class Todo extends View {
       this.shown = shown;
       if (!shown) this.letGo(cx);
       if (back) {
-        for (const folder of this.unsure) this.recheck.add(folder);
-        this.unsure.clear();
+        for (const [folder, root] of Object.entries(this.known)) if (root === null) this.recheck.add(folder);
         this.reload();
       }
     }
@@ -319,8 +327,12 @@ export default class Todo extends View {
     this.saveEdit(cx);
     const input = InputState.new({ value: row.text, placeholder: "To-do" });
     this.editing = { id: rowId(row), row, input };
-    input.on("submit", (_e, cx) => this.saveEdit(cx));
-    input.on("blur", (_e, cx) => this.saveEdit(cx));
+    // A field that is no longer the one being edited still gets its blur, after the next edit may have begun.
+    const save = (_e, cx) => {
+      if (this.editing?.input === input) this.saveEdit(cx);
+    };
+    input.on("submit", save);
+    input.on("blur", save);
     cx.timer.after(0, () => {
       if (this.editing?.input !== input) return;
       input.focus();

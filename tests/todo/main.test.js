@@ -457,6 +457,7 @@ test("a Clear asked in one tab is not confirmed by a click in the other", async 
 
 test("a file changed outside shows without a click", async () => {
   const m = await start({ files: TWO_FILES() });
+  await m.advance(1000);
   host.files[path("app.md")] = projectFile(APP, "- [ ] from the editor");
   host.files[path("new.md")] = projectFile("/dev/new", "- [ ] brand new");
   host.touch([path("app.md"), path("new.md")]);
@@ -627,4 +628,185 @@ test("under herdr-app check nothing is run, read, written or watched", async () 
 test("the panel and the button read the layout with the same code", () => {
   const text = (mod) => readFileSync(new URL(`../../mods/${mod}/shown.js`, import.meta.url), "utf8");
   assert.equal(text("todo").replace("mods/todo-button/shown.js", "X"), text("todo-button").replace("mods/todo/shown.js", "X"));
+});
+
+const finds = () => host.execs.filter(([command]) => command === "find").length;
+const handler = (m, id, name) => m.find(id).calls.find(([key]) => key === name).at(-1);
+
+test("a change that comes right after a read is shown a moment later, not lost", async () => {
+  const m = await start({ files: TWO_FILES() });
+  host.files[path("app.md")] = projectFile(APP, "- [ ] from the editor");
+  host.touch([path("app.md")]);
+  await m.advance(249);
+  assert.deepEqual(rowTexts(m, "item"), ["one", "two"]);
+  await m.advance(1);
+  assert.deepEqual(rowTexts(m, "item"), ["from the editor"]);
+});
+
+test("a watch that answers without waiting does not make the panel read the folder in a busy loop", async () => {
+  const m = await start({ files: TWO_FILES(), before: () => { host.watchNow = 40; } });
+  assert.equal(finds(), 1);
+  await m.advance(1000);
+  assert.equal(finds(), 5);
+});
+
+test("while git is asked about a new folder, the space stays on its project: an open edit and the Done rows stay", async () => {
+  const m = await start({
+    files: MANY_DONE(),
+    spaces: list(space("w1", { name: "app", active: true, tabs: tabs("t1", "t2") })),
+    panes: [pane("t2", APP)],
+    git: { [APP]: repo(APP), "/elsewhere": "stuck" },
+  });
+  await m.fire("more", "on_click");
+  await m.fire("text-0", "on_mouse_down", "left", { click_count: 2 });
+  await type(m, "half typed", "edit");
+  host.panes = [pane("t1", "/elsewhere"), pane("t2", APP)];
+  host.changed();
+  await m.advance(0);
+  assert.equal(read(m, "tab-project"), "app 1");
+  assert.equal(fieldIn(m, "edit").value(), "half typed");
+  assert.equal(rowTexts(m, "done").length, 15);
+  assert.deepEqual(host.fileWrites, []);
+});
+
+test("when git cannot answer for a new folder, the space stays on its project and a to-do goes there", async () => {
+  const m = await start({ files: TWO_FILES() });
+  host.panes = [pane("t1", `${APP}/src`)];
+  host.git = { [APP]: repo(APP), [`${APP}/src`]: "unreachable" };
+  host.changed();
+  await m.advance(0);
+  assert.equal(read(m, "tab-project"), "app 2");
+  await enter(m, "typed while git is down");
+  assert.match(fileOf("app.md"), /- \[ \] typed while git is down\n$/);
+  assert.deepEqual(Object.keys(host.files).sort(), [path("app.md"), path("other.md")]);
+  host.git = { [APP]: repo(APP), [`${APP}/src`]: repo(APP) };
+  run("layout.hide", { id: "todo" });
+  await m.advance(0);
+  run("layout.show", { id: "todo" });
+  await m.advance(0);
+  assert.equal(read(m, "tab-project"), "app 3");
+  assert.equal(host.execs.filter(([command, args]) => command === "git" && args[1] === `${APP}/src`).length, 2);
+});
+
+test("until git answers for a space's first folder, the project tab waits and a to-do is not taken", async () => {
+  const m = await start({ files: TWO_FILES(), git: { [APP]: "stuck" } });
+  assert.equal(read(m, "tab-project"), "…");
+  assert.equal(read(m, "open-count"), "0 open");
+  assert.deepEqual(rowTexts(m, "item"), []);
+  assert.equal(m.find("empty"), null);
+  const field = await enter(m, "too early");
+  assert.equal(read(m, "note"), "Still finding this space's project. Press Enter again.");
+  assert.equal(field.value(), "too early");
+  assert.deepEqual(host.fileWrites, []);
+});
+
+test("with no space in view, All is shown and a to-do needs a #name", async () => {
+  const m = await start({ files: TWO_FILES(), spaces: list({ ...APP_SPACE(), active: false }) });
+  assert.equal(read(m, "tab-project"), "No space");
+  assert.equal(read(m, "open-count"), "3 open");
+  await enter(m, "where to");
+  assert.equal(read(m, "note"), "No space is shown. Name a project with #name.");
+  assert.deepEqual(host.fileWrites, []);
+});
+
+test("a folder that cannot be listed is shown as an error, and no list file is made blind", async () => {
+  const m = await start({ files: TWO_FILES(), before: () => { host.findFails = true; } });
+  assert.equal(read(m, "error-0"), "The list folder could not be read");
+  assert.equal(m.find("empty"), null);
+  const field = await enter(m, "first");
+  assert.equal(read(m, "note"), "The list folder could not be read. Press Enter again.");
+  assert.equal(field.value(), "first");
+  assert.deepEqual(host.fileWrites, []);
+});
+
+test("a list file removed just before the write is made again with the to-do", async () => {
+  const m = await start({ files: { "app.md": projectFile(APP, "- [ ] one") } });
+  let reads = 0;
+  host.afterRead = (file) => {
+    if (file === path("app.md") && ++reads === 1) delete host.files[file];
+  };
+  await enter(m, "two");
+  assert.equal(fileOf("app.md"), "# app\n<!-- project: /dev/app -->\n\n- [ ] two\n");
+  assert.deepEqual(host.notes, []);
+});
+
+test("a click whose file keeps changing posts one notification and leaves the file", async () => {
+  const m = await start({ files: TWO_FILES() });
+  let n = 0;
+  host.afterRead = (file) => {
+    if (file === path("app.md")) host.files[file] += `- [ ] outside ${++n}\n`;
+  };
+  await m.fire("tick-0", "on_click");
+  assert.deepEqual(host.notes.map((note) => note.title), ["The to-do was not saved"]);
+  assert.doesNotMatch(fileOf("app.md"), /\[x\]  ?one/);
+  assert.deepEqual(host.fileWrites, []);
+});
+
+test("an edit whose to-do was removed outside closes without writing", async () => {
+  const m = await start({ files: TWO_FILES() });
+  await m.fire("text-0", "on_mouse_down", "left", { click_count: 2 });
+  const field = await type(m, "half typed", "edit");
+  await m.advance(1000);
+  host.files[path("app.md")] = projectFile(APP, "- [ ] two");
+  host.touch([path("app.md")]);
+  await m.advance(0);
+  assert.equal(m.find("edit"), null);
+  assert.deepEqual(rowTexts(m, "item"), ["two"]);
+  assert.equal(field.released, true);
+  await m.advance(1000);
+  host.files[path("app.md")] = TWO_FILES()["app.md"];
+  host.touch([path("app.md")]);
+  await m.advance(0);
+  assert.equal(m.find("edit"), null);
+  assert.deepEqual(rowTexts(m, "item"), ["one", "two"]);
+  assert.deepEqual(host.fileWrites, []);
+});
+
+test("text typed while a to-do was being saved is not replaced when the save fails", async () => {
+  const m = await start({ files: TWO_FILES() });
+  let n = 0;
+  host.afterRead = (file) => {
+    if (file === path("app.md")) host.files[file] += `- [ ] outside ${++n}\n`;
+  };
+  const field = await type(m, "mine");
+  field.emit("submit", m.cx);
+  field.set_value("next thought");
+  await m.advance(0);
+  assert.equal(field.value(), "next thought");
+  assert.equal(host.notes.length, 1);
+});
+
+test("a file that is gone between the listing and the read is passed over", async () => {
+  const m = await start({ files: { ...TWO_FILES(), "gone.md": null } });
+  assert.equal(m.find("error-0"), null);
+  assert.deepEqual(rowTexts(m, "item"), ["one", "two"]);
+  assert.equal(read(m, "tab-all"), "All 3");
+});
+
+test("a click that changes nothing does not write a space's list just to bring its title up to date", async () => {
+  const old = "# Old name\n<!-- space: w7 -->\n\n- [ ] first\n";
+  const m = await start({
+    files: { "notes.md": old },
+    spaces: list(space("w7", { name: "JUMBO-APP", active: true, tabs: tabs("t1") })),
+    panes: [pane("t1", "/workspace")],
+    git: {},
+  });
+  host.files[path("notes.md")] = "# Old name\n<!-- space: w7 -->\n\n- [ ] reworded outside\n";
+  await m.fire("tick-0", "on_click");
+  assert.deepEqual(host.fileWrites, []);
+  assert.match(fileOf("notes.md"), /^# Old name\n/);
+});
+
+test("a double press on another row while one is edited saves the first and opens the second", async () => {
+  const m = await start({ files: TWO_FILES() });
+  await m.fire("text-0", "on_mouse_down", "left", { click_count: 2 });
+  await type(m, "one, changed", "edit");
+  // One press, as Herdr delivers it: it lands outside the first field and on the second row's text before any blur.
+  handler(m, "edit", "on_mouse_down_out")({}, m.cx);
+  handler(m, "text-1", "on_mouse_down")({ click_count: 2 }, m.cx);
+  await m.advance(0);
+  assert.match(fileOf("app.md"), /- \[ \] one, changed\n/);
+  assert.equal(fieldIn(m, "edit").value(), "two");
+  assert.equal(host.typing, fieldIn(m, "edit"));
+  assert.equal(host.fileWrites.length, 1);
 });

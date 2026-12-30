@@ -52,6 +52,8 @@ export function reset(options) {
     afterRead: null,
     findFails: false,
     watchFails: false,
+    // How many of the next watches answer at once with a path, as a watch that does not wait would.
+    watchNow: 0,
     watches: [],
     // What another program changing files under a watched folder does.
     touch: (paths) => {
@@ -59,6 +61,8 @@ export function reset(options) {
     },
     // The InputState that has the keyboard, or null.
     typing: null,
+    // Events Herdr delivers after the call that caused them (an input's blur); a harness runs them with its cx.
+    events: [],
   });
 }
 reset({});
@@ -129,6 +133,10 @@ export const writeTextFile = async (path, text, expected) => {
   return null;
 };
 export const watchFolder = (dir) => {
+  if (host.watchNow > 0) {
+    host.watchNow -= 1;
+    return Object.assign(Promise.resolve([`${dir}/busy.md`]), { cancel: () => {} });
+  }
   let resolve;
   const watch = host.watchFails ? Promise.reject(new Error("the folder cannot be watched")) : new Promise((r) => { resolve = r; });
   const entry = { dir, resolve: (paths) => resolve?.(paths) };
