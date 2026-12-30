@@ -2,10 +2,11 @@
 
 [English](README.en.md)
 
-[Herdr](https://herdr.dev) 앱을 제 취향대로 꾸미는 설정입니다. 지금은 세 가지 기능이 들어 있습니다.
+[Herdr](https://herdr.dev) 앱을 제 취향대로 꾸미는 설정입니다. 지금은 네 가지 기능이 들어 있습니다.
 
 - **계절**: 계절에 따라 창의 색이 바뀌고 벚꽃잎, 반딧불이, 단풍잎, 눈이 창 위에 떠다닙니다.
 - **Space 그룹**: 사이드바의 space를 이름과 색이 있는 그룹으로 묶습니다.
+- **알림 카드**: 에이전트가 끝나거나 답을 기다리면 Herdr 창 오른쪽 위에 카드를 띄웁니다.
 - **Mac 알림**: 다른 앱을 쓰는 동안 에이전트가 끝나거나 답을 기다리면 macOS 알림을 보냅니다.
 
 > 아직 만드는 중입니다. 창 배치, 패널, 키는 앞으로 추가합니다. 지금 들어 있는 `seasons-lab`은 이 기능들을 써 보기 위한 임시 레이아웃이고, 계절 테마의 색은 초안입니다.
@@ -51,6 +52,21 @@
 
 이 메뉴로 만든 새 space는 목록 맨 끝에 들어갑니다. worktree에서 연 space만 원래 저장소의 space 아래로 갑니다. 그룹 줄을 오른쪽 클릭해서 고른 `New space`도 같은 기본 폴더에서 엽니다. 다른 컴퓨터의 그룹이면 그 컴퓨터에 만들고 기본 폴더는 쓰지 않습니다. `cmd-n`은 Herdr의 기본 동작 그대로라서 기본 폴더를 쓰지 않습니다.
 
+## 알림 카드
+
+에이전트가 끝나거나 답을 기다리면 Herdr 창 오른쪽 위에 카드가 뜹니다. `seasons-lab` 레이아웃에서는 Herdr의 기본 알림 대신 `agent-cards` mod가 카드를 그립니다.
+
+| 언제 | 카드에 보이는 것 |
+|---|---|
+| 에이전트가 답을 기다릴 때 | 에이전트의 로고, space 이름, "도움을 주세요"와 하던 작업, `보러 가기` 버튼 |
+| 에이전트가 끝났을 때 | space 이름과 "작업이 끝났습니다" 한 줄 |
+
+- 카드를 누르면 그 에이전트로 갑니다.
+- 카드 오른쪽의 `방금`이나 `3분`은 알림이 온 뒤 지난 시간입니다. 카드에 마우스를 올리면 그 자리에 X가 나옵니다. X를 누르면 카드만 닫힙니다.
+- 에이전트를 보거나 에이전트가 다시 일을 시작하면 카드가 사라집니다. 끝났다는 카드는 가만히 두어도 20초가 지나면 사라집니다. 20초는 Herdr가 맨 앞에 있고 카드가 보이는 동안에만 셉니다.
+- 답을 기다리는 카드가 먼저 나옵니다. 한 번에 네 장까지 보이고 나머지는 `외 2개`처럼 수만 나옵니다. 자리가 나면 나머지도 카드로 나옵니다.
+- 에이전트와 상관없는 Herdr 알림은 원래 내용 그대로 나옵니다.
+
 ## Mac 알림
 
 Herdr가 맨 앞의 창이 아닐 때 에이전트가 끝나거나 답을 기다리면 macOS 알림이 뜹니다. Herdr를 숨기거나 최소화했을 때도 뜹니다.
@@ -61,7 +77,7 @@ Herdr가 맨 앞의 창이 아닐 때 에이전트가 끝나거나 답을 기다
 | 에이전트가 답을 기다릴 때 | Herdr App needs you | (space 이름)에 도움을 주세요. |
 
 - 처음 한 번은 macOS가 Herdr의 알림을 허용할지 묻습니다. 허용해야 알림이 뜹니다. 질문은 10분 동안 떠 있습니다. 놓쳤으면 시스템 설정 > 알림 > Herdr에서 켭니다.
-- Herdr를 쓰는 중에는 보내지 않습니다. Herdr 창 안에서는 에이전트 알림이 오른쪽 위에 카드로 뜨고 소리는 그대로입니다.
+- Herdr를 쓰는 중에는 보내지 않습니다. Herdr 창 안에는 [알림 카드](#알림-카드)가 뜨고 소리는 그대로입니다.
 - 에이전트의 상태를 2초마다 확인하므로 알림이 조금 늦게 뜰 수 있습니다.
 - 알림을 누르면 Herdr가 앞으로 나옵니다.
 - macOS는 알림을 보낸 앱의 이름과 로고를 보여 줍니다. 그래서 이 mod는 Herdr의 이름과 로고를 쓰는 작은 알림용 앱을 Herdr 홈의 `data/away-alert/`에 만듭니다. macOS에 들어 있는 명령만 쓰고 로고는 설치된 Herdr 앱에서 복사합니다. Herdr가 공식으로 제공하는 앱은 아닙니다.
@@ -151,6 +167,7 @@ curl -fsSL https://raw.githubusercontent.com/iamkanguk97/herdr-app-config/main/u
 
 - `settings.json`에 저장된 선택과 `settings.json.bak`
 - Herdr가 저장해 둔 상태: `layouts/.state/`의 레이아웃 상태, `shared.json`의 `seasons.current`와 `seasons.applied`
+- 알림 카드: `shared.json`의 `agent-cards.cards`(떠 있던 카드)
 - Space 그룹: `shared.json`의 `space-groups.groups`(그룹), `space-groups.folder`(기본 폴더), `space-groups.aside`(치워 둔 space), `data/space-groups/`(접어 둔 그룹, 끝난 것을 본 시각, space를 만든 시각)
 
 ## 개발
@@ -159,6 +176,7 @@ curl -fsSL https://raw.githubusercontent.com/iamkanguk97/herdr-app-config/main/u
 npm test                       # Node 22 이상. 설치 화면 테스트는 python3가 없으면 건너뜁니다
 herdr-app check mods/seasons
 herdr-app check mods/space-groups
+herdr-app check mods/agent-cards
 herdr-app check mods/away-alert
 ./install.sh --yes             # 고친 파일을 Herdr 홈에 반영
 ```
@@ -179,6 +197,8 @@ herdr-app check mods/away-alert
 | `mods/space-groups/finished.js` | 끝난 것을 언제 봤는지 기억하고 회색 체크 배지를 언제까지 보일지 정합니다 |
 | `mods/space-groups/rows.js`, `view.js`, `menu.js`, `fold.js`, `colors.js` | 목록의 줄, 표시, 메뉴, 접힘, 색을 정합니다 |
 | `mods/space-groups/main.js` | 위의 것들을 Herdr에 연결하고 목록을 그립니다 |
+| `mods/agent-cards/cards.js` | 어떤 카드를 언제까지 보일지, 카드에 적을 작업과 시간을 정합니다 |
+| `mods/agent-cards/main.js` | Herdr의 알림을 받아 카드로 그립니다 |
 | `mods/away-alert/changes.js` | 어떤 에이전트가 끝났거나 답을 기다리는지 가려내고 알림의 글을 만듭니다 |
 | `mods/away-alert/notifier.sh`, `notifier.applescript` | Herdr의 이름과 로고로 알림을 띄우는 앱을 만듭니다 |
 | `mods/away-alert/main.js` | Herdr가 맨 앞에 없는지 확인하고 그 앱으로 알림을 보냅니다 |

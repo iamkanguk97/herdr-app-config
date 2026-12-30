@@ -2,10 +2,11 @@
 
 [한국어](README.md)
 
-My setup for the [Herdr](https://herdr.dev) app. For now it holds three things:
+My setup for the [Herdr](https://herdr.dev) app. For now it holds four things:
 
 - **Seasons**: the window's colors follow the season, and cherry petals, fireflies, maple leaves or snow drift over the window.
 - **Space groups**: the sidebar's spaces go in groups with a name and a color.
+- **Notification cards**: a card at the top right of the Herdr window tells you when an agent finishes or waits for you.
 - **Mac notifications**: macOS tells you when an agent finishes or waits for you while you are in another app.
 
 > Work in progress. A window layout, panels and keys come later. `seasons-lab` is a temporary layout for trying these, and the seasonal theme colors are a first draft.
@@ -51,6 +52,21 @@ Choose from the + menu. Right-clicking an empty part of the list opens the same 
 
 A new space made here goes at the end of the list, except one in a worktree, which goes under its main checkout's space. `New space` on a group's row opens in the same default folder. In a group on another computer it is made on that computer, without the default folder. `cmd-n` is still Herdr's own command and does not use the default folder.
 
+## Notification cards
+
+When an agent finishes or waits for you, a card appears at the top right of the Herdr window. In the `seasons-lab` layout the `agent-cards` mod draws it in place of Herdr's own notification. The text is in Korean.
+
+| When | What the card shows |
+|---|---|
+| an agent waits for you | the agent's logo, the space's name, 도움을 주세요 ("please help") with the task, and a 보러 가기 ("go and see") button |
+| an agent finished | one line with the space's name and 작업이 끝났습니다 ("the work is done") |
+
+- Clicking a card takes you to its agent.
+- `방금` ("just now") or `3분` ("3 minutes") on the right is the time since the notification. Point at the card and an X takes its place. The X only closes the card.
+- A card goes away when you look at its agent or the agent starts working again. A card for a finished agent also goes after 20 seconds, counted only while Herdr is in front and the card is in view.
+- Cards for agents that wait for you come first. Up to four cards show at a time, and the rest are only counted, as in `외 2개` ("2 more"). They appear as cards when there is room.
+- Herdr's notifications that are not about an agent keep their own words.
+
 ## Mac notifications
 
 When an agent finishes or waits for you and Herdr is not the active window, a macOS notification appears. It also appears while Herdr is hidden or minimized. The text is in Korean.
@@ -61,7 +77,7 @@ When an agent finishes or waits for you and Herdr is not the active window, a ma
 | an agent waits for you | Herdr App needs you | (space name)에 도움을 주세요. ("please help in this space") |
 
 - The first time, macOS asks whether Herdr may send notifications. They appear only if you allow it. The question stays for ten minutes. If you missed it, turn them on in System Settings > Notifications > Herdr.
-- Nothing is sent while you are using Herdr. Inside the window, agent notifications appear as cards at the top right, and their sound stays as it is.
+- Nothing is sent while you are using Herdr. Inside the window you get the [notification cards](#notification-cards), and the sound stays as it is.
 - The agents are checked every two seconds, so a notification can come a little late.
 - Clicking a notification brings Herdr to the front.
 - macOS shows the name and logo of the app that sent a notification. So this mod makes a small notifier app with Herdr's name and logo in `data/away-alert/` of the Herdr home. It uses only commands that come with macOS and copies the logo from your installed Herdr. It is not an official Herdr app.
@@ -151,6 +167,7 @@ It removes only the files listed in `.herdr-app-config.files` and the notifier a
 
 - your choices in `settings.json`, and `settings.json.bak`
 - what Herdr saved: the layout's state in `layouts/.state/`, and `seasons.current` and `seasons.applied` in `shared.json`
+- notification cards: `agent-cards.cards` (the cards that were showing) in `shared.json`
 - space groups: `space-groups.groups` (the groups), `space-groups.folder` (the default folder) and `space-groups.aside` (the spaces set aside) in `shared.json`, and `data/space-groups/` (which groups are folded, when you saw that an agent finished, and when each space was made)
 
 ## Development
@@ -159,6 +176,7 @@ It removes only the files listed in `.herdr-app-config.files` and the notifier a
 npm test                       # Node 22 or later; the install-screen tests are skipped without python3
 herdr-app check mods/seasons
 herdr-app check mods/space-groups
+herdr-app check mods/agent-cards
 herdr-app check mods/away-alert
 ./install.sh --yes             # copy your edits into the Herdr home
 ```
@@ -179,6 +197,8 @@ herdr-app check mods/away-alert
 | `mods/space-groups/finished.js` | remembers when you saw that an agent finished, and decides how long the gray badge shows |
 | `mods/space-groups/rows.js`, `view.js`, `menu.js`, `fold.js`, `colors.js` | the list's rows, how they look, menus, folding and colors |
 | `mods/space-groups/main.js` | connects these to Herdr and draws the list |
+| `mods/agent-cards/cards.js` | decides which cards show and for how long, and the task and time on them |
+| `mods/agent-cards/main.js` | takes Herdr's notifications and draws them as cards |
 | `mods/away-alert/changes.js` | picks out the agents that finished or wait for you and writes the notification |
 | `mods/away-alert/notifier.sh`, `notifier.applescript` | make the app that notifies under Herdr's name and logo |
 | `mods/away-alert/main.js` | checks that Herdr is not in front and sends the notification with that app |
