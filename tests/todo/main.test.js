@@ -2,67 +2,11 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { host, reset, run, setShared } from "../fake/herdr.js";
-import { mount, ids } from "../fake/todo.js";
-import { stamp } from "../../mods/todo/file.js";
+import { mount } from "../fake/todo.js";
 import { space, list } from "../space-groups/fixtures.js";
-
-const DIR = "/home/me/.local/share/herdr-todo";
-const APP = "/dev/app";
-const OTHER = "/dev/other";
-const ok = (stdout) => ({ code: 0, stdout, stderr: "" });
-const repo = (root) => ({ common: ok(`${root}/.git\n`), toplevel: ok(`${root}\n`) });
-const tabs = (...names) => names.map((id) => ({ id }));
-const pane = (tab, cwd) => ({ pane: `p-${tab}`, tab, terminal: `term-${tab}`, cwd });
-const projectFile = (folder, ...lines) => [`# ${folder.slice(folder.lastIndexOf("/") + 1)}`, `<!-- project: ${folder} -->`, "", ...lines, ""].join("\n");
-const doneAt = (text, hour) => `- [x] ${text} <!-- done: 2026-12-30T${String(hour).padStart(2, "0")}:00:00+09:00 -->`;
-const path = (name) => `${DIR}/${name}`;
-const fileOf = (name) => host.files[path(name)];
-const nowStamp = () => stamp(Date.now(), new Date(Date.now()).getTimezoneOffset());
-
-const tree = (hidden) => ({
-  id: "root", type: "row",
-  children: [{ id: "work", type: "column", children: [{ id: "main", type: "block" }] }, { id: "todo", type: "block", hidden }],
-});
-
-const APP_SPACE = () => space("w1", { name: "app", active: true, tabs: tabs("t1") });
-const TWO_FILES = () => ({
-  "app.md": projectFile(APP, "- [ ] one", "- [ ] two", doneAt("old", 9)),
-  "other.md": projectFile(OTHER, "- [ ] elsewhere", doneAt("their old", 10)),
-});
-
-async function start({ files = {}, spaces = list(APP_SPACE()), panes = [pane("t1", APP)], git = { [APP]: repo(APP) }, hidden = false, before } = {}) {
-  host.files = Object.fromEntries(Object.entries(files).map(([name, text]) => [path(name), text]));
-  host.spaces = spaces;
-  host.panes = panes;
-  host.git = git;
-  host.layout = tree(hidden);
-  before?.();
-  const m = mount();
-  await m.advance(0);
-  return m;
-}
-
-const words = (el) => (typeof el === "string" ? [el] : el ? el.kids.flatMap(words) : []);
-const read = (m, id) => words(m.find(id)).join(" ");
-const styleOf = (el, key) => el.calls.find(([name]) => name === key)?.[1];
-const within = (el, test) => (!el || typeof el !== "object" ? [] : [...(test(el) ? [el] : []), ...el.kids.flatMap((kid) => within(kid, test))]);
-const fieldIn = (m, id) => within(m.find(id), (el) => el.kind === "input")[0].src;
-const rowTexts = (m, prefix) => ids(m.tree()).filter((id) => new RegExp(`^${prefix}-\\d+$`).test(id)).map((id) => read(m, id));
-
-async function type(m, text, id = "add") {
-  const field = fieldIn(m, id);
-  field.set_value(text);
-  field.emit("change", m.cx);
-  await m.advance(0);
-  return field;
-}
-
-async function enter(m, text, id = "add") {
-  const field = await type(m, text, id);
-  field.emit("submit", m.cx);
-  await m.advance(0);
-  return field;
-}
+import {
+  DIR, APP, OTHER, ok, repo, tabs, pane, projectFile, doneAt, path, fileOf, nowStamp, tree, APP_SPACE, TWO_FILES, start, words, read, styleOf, within, fieldIn, rowTexts, type, enter, handler,
+} from "./panel.js";
 
 beforeEach(() => {
   reset({});
@@ -82,7 +26,7 @@ test("the All tab shows every list, and stays chosen after a restart", async () 
   const m = await start({ files: TWO_FILES() });
   await m.fire("tab-all", "on_click");
   assert.equal(read(m, "open-count"), "3 open");
-  assert.deepEqual(rowTexts(m, "item"), ["one app", "two app", "elsewhere other"]);
+  assert.deepEqual(rowTexts(m, "item"), ["one", "two", "elsewhere"]);
   assert.equal(styleOf(m.find("tab-all"), "bg"), "<selected>");
   assert.equal(localStorage.getItem("todo.tab"), "all");
   const again = await start({ files: TWO_FILES() });
@@ -167,6 +111,7 @@ test("a project's first to-do makes its file with the title and the owner", asyn
 test("in the All tab a to-do still goes to the shown project", async () => {
   const m = await start({ files: TWO_FILES() });
   await m.fire("tab-all", "on_click");
+  await m.advance(0);
   await enter(m, "three");
   assert.match(fileOf("app.md"), /- \[ \] three\n$/);
   assert.equal(fileOf("other.md"), TWO_FILES()["other.md"]);
@@ -291,10 +236,9 @@ test("a row shows its whole text when the pointer rests on it", async () => {
   assert.equal(m.find("text-0").calls.some(([name]) => name === "truncate"), true);
 });
 
-test("in All a row names its project, and a click changes that row's file", async () => {
+test("in All a click changes that row's file", async () => {
   const m = await start({ files: TWO_FILES() });
   await m.fire("tab-all", "on_click");
-  assert.equal(read(m, "item-2"), "elsewhere other");
   await m.fire("tick-2", "on_click");
   assert.equal(fileOf("other.md"), projectFile(OTHER, `- [x] elsewhere <!-- done: ${nowStamp()} -->`, doneAt("their old", 10)));
   assert.equal(fileOf("app.md"), TWO_FILES()["app.md"]);
@@ -616,7 +560,7 @@ test("an empty list says so, but not before the folder was read", async () => {
   const m = mount();
   assert.equal(m.find("empty"), null);
   await m.advance(0);
-  assert.equal(read(m, "empty"), "No to-dos yet");
+  assert.match(read(m, "empty"), /^Nothing to do in app /);
 });
 
 test("under herdr-app check nothing is run, read, written or watched", async () => {
@@ -631,7 +575,6 @@ test("the panel and the button read the layout with the same code", () => {
 });
 
 const finds = () => host.execs.filter(([command]) => command === "find").length;
-const handler = (m, id, name) => m.find(id).calls.find(([key]) => key === name).at(-1);
 
 test("a change that comes right after a read is shown a moment later, not lost", async () => {
   const m = await start({ files: TWO_FILES() });

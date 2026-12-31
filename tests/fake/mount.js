@@ -21,6 +21,11 @@ globalThis.localStorage = {
 let now = 1_000_000;
 Date.now = () => now;
 
+// Moves the clock without running timers; call it before mounting.
+export function setNow(ms) {
+  now = ms;
+}
+
 export function mountView(ViewClass) {
   let dirty = false;
   let rendering = false;

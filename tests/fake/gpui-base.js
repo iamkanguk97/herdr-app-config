@@ -28,18 +28,20 @@ export const InputState = {
       },
       // A test passes the harness's cx when the handler redraws or starts work.
       emit: (event, cx = {}) => handlers[event]?.({}, cx),
-      // The blur event comes after the call, as focus moves away, not inside it.
+      // The focus and blur events come after the call, not inside it.
       focus: () => {
         const before = host.typing;
         if (before === state) return;
         host.typing = state;
         if (before) host.events.push((cx) => before.emit("blur", cx));
+        host.events.push((cx) => state.emit("focus", cx));
       },
       blur: () => {
         if (host.typing !== state) return;
         host.typing = null;
         host.events.push((cx) => state.emit("blur", cx));
       },
+      selected_range: () => state.range ?? { start: text.length, end: text.length },
       set_selected_range: (range) => {
         state.range = range;
       },
@@ -54,3 +56,6 @@ export const InputState = {
 
 // `src` is the state the field shows, so a test can type into what it finds in the tree.
 export const Input = { new: (state) => element("input", state) };
+
+// Herdr draws the content in a layer of its own; here it is a child after the trigger.
+export const Popup = { new: (id, trigger) => element("popup").id(id).child(trigger) };

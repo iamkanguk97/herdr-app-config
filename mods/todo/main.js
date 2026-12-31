@@ -1,22 +1,26 @@
-import { View, div, svg } from "gpui-kit";
+import { View, div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import {
-  spaces, panes, theme, layout, shared, home, exec, readTextFile, writeTextFile, watchFolder, nextCommand, notify, checking,
+  spaces, panes, theme, layout, shared, home, exec, readTextFile, writeTextFile, watchFolder, nextCommand, notify, checking, window,
 } from "herdr";
 import { cleanBody, addItem, setDone, editItem, removeItem, clearDone, setTitle, stamp } from "./file.js";
-import { parseAdd, suggest, complete } from "./names.js";
+import { parseAdd, suggest, complete, tagOf } from "./names.js";
 import { gitArgs, rootOf, projectsOf, unasked } from "./projects.js";
 import { readLists, listFor, rowsOf, shownDone, knownProjects, colorsOf } from "./lists.js";
 import { findArgs, readFind, applyChange, createList } from "./store.js";
 import { isShown } from "./shown.js";
+import { localNow, dayText, dayName, rangeText, lengthText } from "./when.js";
+import { stateOf, tailOf, timeOf, sectionsOf, groupsOf, stripOf, overlapText } from "./agenda.js";
+import { icon, digits, faded } from "./look.js";
+import { dayStrip } from "./strip.js";
 
-const MOD = "todo";
 const BLOCK = "todo";
 const OPENED_KEY = "todo.opened";
 const COLORS_KEY = "space.colors";
 const TAB_KEY = "todo.tab";
 const FOLD_KEY = "todo.folded";
-const icon = (name) => `mods/${MOD}/icons/${name}.svg`;
+const UPCOMING_KEY = "todo.upcoming";
+const PLACEHOLDER = "Add a to-do";
 const GIT_TIMEOUT = 5000;
 const FIND_TIMEOUT = 5000;
 // How long after the button opened the panel the add field still takes the keyboard.
@@ -27,7 +31,9 @@ const RETRY_WATCH = 5000;
 // The least time from one read of the folder to the next that a watch brings on.
 const LOAD_GAP = 250;
 const ROUNDS = 3;
-const ROW_H = 28;
+const MINUTE = 60_000;
+const ROW_H = 32;
+const TINT = "24";
 
 const rowId = (row) => `${row.path}\n${row.nth}\n${row.line}`;
 const refOf = (row) => ({ line: row.line, nth: row.nth });
@@ -53,6 +59,7 @@ export default class Todo extends View {
     this.recheck = new Set();
     this.tab = localStorage.getItem(TAB_KEY) === "all" ? "all" : "project";
     this.folded = localStorage.getItem(FOLD_KEY) === "1";
+    this.foldedUpcoming = localStorage.getItem(UPCOMING_KEY) === "1";
     this.scope = null;
     this.more = 0;
     this.note = null;
@@ -64,12 +71,10 @@ export default class Todo extends View {
     this.soon = null;
     this.renders = 0;
     this.spent = [];
-    this.input = InputState.new({ placeholder: "Add a to-do…" });
-    this.input.on("submit", (_e, cx) => this.add(cx));
-    this.input.on("change", (_e, cx) => {
-      if (this.note !== null && this.input.value() !== this.noteFor) this.note = null;
-      cx.notify();
-    });
+    this.minute = null;
+    this.typing = false;
+    this.placeholder = PLACEHOLDER;
+    this.input = this.addField(PLACEHOLDER, "");
     this.opened = shared(OPENED_KEY);
     this.focusUntil = typeof this.opened === "number" ? this.opened + JUST_OPENED : 0;
     if (checking()) return;
@@ -82,6 +87,26 @@ export default class Todo extends View {
       }
     });
     cx.spawn((cx) => this.follow(cx));
+  }
+
+  addField(placeholder, value) {
+    const input = InputState.new({ placeholder, value });
+    // A field this one was replaced by has the say, whatever the old one still hears.
+    const on = (event, handle) => input.on(event, (_e, cx) => {
+      if (input === this.input) handle(cx);
+    });
+    on("submit", (cx) => this.add(cx));
+    on("change", (cx) => {
+      if (this.note !== null && input.value() !== this.noteFor) this.note = null;
+      cx.notify();
+    });
+    for (const [event, typing] of [["focus", true], ["blur", false]]) {
+      on(event, (cx) => {
+        this.typing = typing;
+        cx.notify();
+      });
+    }
+    return input;
   }
 
   // The watch starts before the read, so a change made while reading is not missed.
@@ -186,9 +211,11 @@ export default class Todo extends View {
     const mine = listFor(this.lists, currentKey);
     const own = rowsOf(mine ? [mine] : [], all, currentKey);
     const everything = rowsOf(this.lists, all, currentKey);
+    const rows = tab === "project" ? own : everything;
+    const now = localNow(Date.now());
     return {
-      current, currentKey, tab, scope, own, everything,
-      rows: tab === "project" ? own : everything,
+      current, currentKey, tab, scope, own, everything, rows, now,
+      sections: sectionsOf(rows.open, now),
       known: knownProjects({ lists: this.lists, spaces: all, projects, current }),
       colors: colorsOf(all, projects, shared(COLORS_KEY), theme()),
     };
@@ -217,6 +244,8 @@ export default class Todo extends View {
         this.reload();
       }
     }
+    this.keepTime(cx, shown && window()?.visible !== false);
+    this.fitField(cx);
     this.askGit(cx);
     const opened = shared(OPENED_KEY);
     if (opened !== this.opened) {
@@ -228,6 +257,35 @@ export default class Todo extends View {
       this.focusUntil = 0;
     }
     if (this.editing && !this.model().rows.open.some((row) => rowId(row) === this.editing.id)) this.cancelEdit(cx);
+  }
+
+  // One redraw as each minute begins, while someone can see it.
+  keepTime(cx, seen) {
+    if (!seen) {
+      this.minute?.cancel();
+      this.minute = null;
+    } else if (this.minute === null) {
+      this.minute = cx.timer.after(MINUTE - (Date.now() % MINUTE), (cx) => {
+        this.minute = null;
+        cx.notify();
+      });
+    }
+  }
+
+  // A field takes its placeholder only when it is made, so another placeholder means another field.
+  fitField(cx) {
+    const { tab, currentKey, current } = this.model();
+    const placeholder = tab === "all" && currentKey !== null ? `${PLACEHOLDER} to ${current.name}` : PLACEHOLDER;
+    if (placeholder === this.placeholder) return;
+    const old = this.input;
+    this.placeholder = placeholder;
+    this.input = this.addField(placeholder, old.value());
+    if (this.typing) {
+      this.input.focus();
+      this.input.set_selected_range(old.selected_range());
+    }
+    this.spent.push({ input: old, since: this.renders });
+    cx.notify();
   }
 
   letGo(cx) {
@@ -244,7 +302,7 @@ export default class Todo extends View {
   add(cx) {
     const m = this.model();
     const raw = this.input.value();
-    const { text, key } = parseAdd(raw, m.known);
+    const { text, key, time } = parseAdd(raw, m.known);
     if (text === "") return;
     const target = m.known.find((project) => project.key === (key ?? m.currentKey));
     if (!target) {
@@ -253,11 +311,12 @@ export default class Todo extends View {
         : "No space is shown. Name a project with #name.");
       return;
     }
+    const at = time && { day: m.now.day, ...time };
     this.input.set_value("");
     this.note = null;
     cx.notify();
     cx.spawn(async (cx) => {
-      const problem = await this.put(cx, target, (file) => addItem(file, text));
+      const problem = await this.put(cx, target, (file) => addItem(file, text, at));
       if (problem !== null) {
         if (this.input.value() === "") this.input.set_value(raw);
         if (problem.note) this.say(cx, problem.note);
@@ -383,6 +442,12 @@ export default class Todo extends View {
     cx.notify();
   }
 
+  foldUpcoming(cx) {
+    this.foldedUpcoming = !this.foldedUpcoming;
+    localStorage.setItem(UPCOMING_KEY, this.foldedUpcoming ? "1" : "0");
+    cx.notify();
+  }
+
   clear(cx) {
     const m = this.model();
     const asked = this.confirm?.scope === m.scope;
@@ -410,64 +475,97 @@ export default class Todo extends View {
     const m = this.model();
     this.renders += 1;
     if (!checking()) this.reconcileSoon(cx);
+    // Read here so that Herdr draws the panel again, and the clock starts again, when the window is back on screen.
+    void window()?.visible;
     return v_flex().id("todo").size_full().overflow_hidden().bg(t.chrome).text_color(t.foreground).text_size(13)
-      .child(h_flex().h(34).px(12).flex_none().items_center().justify_between()
-        .child(div().font_semibold().child("To-do"))
-        .child(div().id("open-count").text_size(12).text_color(t.muted).child(`${m.rows.open.length} open`)))
+      .child(h_flex().h(40).px(14).flex_none().items_center().justify_between()
+        .child(div().text_size(14).font_semibold().child("To-do"))
+        .child(div().id("open-count").px(8).py(2).rounded(9).bg(t.raised).text_size(11).text_color(t.muted).child(`${m.rows.open.length} open`)))
       .child(this.tabs(t, m))
       .child(this.adder(t, m))
       .child(this.rows(t, m));
   }
 
   tabs(t, m) {
-    const tab = (id, on, label, count, pick) => h_flex().id(id).h(24).px(8).gap(6).min_w(0).items_center().rounded(6).text_size(12)
-      .bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
-      .when(pick !== null, (el) => el.hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.setTab(cx, pick)))
+    const tab = (id, on, label, count, pick) => h_flex().id(id).h(24).px(8).gap(6).min_w(0).items_center().justify_center().rounded(6).text_size(12)
+      .bg(on ? t.selected : t.background).text_color(on ? t.foreground : t.muted)
+      .when(pick !== null, (el) => el.when(!on, (tab) => tab.hover((s) => s.bg(t.hover))).on_click((_e, cx) => this.setTab(cx, pick)))
+      .when(id === "tab-project" && m.currentKey !== null, (el) => el.child(this.dot(m.colors[m.currentKey] ?? t.dim, 7)))
       .child(div().min_w(0).truncate().child(label))
-      .when(count !== null, (el) => el.child(div().flex_none().text_color(t.dim).child(String(count))));
+      .when(count !== null, (el) => el.child(div().flex_none().text_color(t.muted).child(String(count))));
     const project = m.currentKey !== null ? tab("tab-project", m.tab === "project", m.current.name, m.own.open.length, "project")
       : m.current?.kind === "pending" ? tab("tab-project", true, "…", null, null)
       : m.current?.kind === "remote" ? tab("tab-project", false, "Other computer", null, null).tooltip("To-dos are kept for projects on this computer")
       : tab("tab-project", false, "No space", null, null);
-    return h_flex().px(10).pb(8).gap(4).flex_none().items_center()
-      .child(project)
-      .child(tab("tab-all", m.tab === "all", "All", m.everything.open.length, "all").flex_none());
+    return h_flex().mx(12).mb(10).p(2).gap(2).flex_none().items_center().rounded(8).bg(t.background)
+      .child(project.flex_1())
+      .child(tab("tab-all", m.tab === "all", "All", m.everything.open.length, "all").w(76).flex_none());
+  }
+
+  dot(color, size) {
+    return div().size(size).flex_none().rounded(size / 2).bg(color);
   }
 
   adder(t, m) {
     const suggestions = suggest(this.input.value(), m.known) ?? [];
-    return v_flex().id("add").px(10).pb(8).gap(4).flex_none()
+    return v_flex().id("add").px(12).flex_none()
       .on_key_down((e, cx) => {
         if (e.keystroke !== "escape") return;
         cx.stop_propagation();
         this.input.blur();
       })
-      .child(Input.new(this.input).h(28).px(8).rounded(5).border(1).border_color(t.input).bg(t.background))
-      .when(this.note !== null, (el) => el.child(div().id("note").px(2).text_size(12).text_color(t.muted).child(this.note)))
+      .child(h_flex().h(34).pl(10).pr(5).gap(8).items_center().rounded(8).border(1).border_color(this.typing ? t.accent : t.input).bg(t.background)
+        .child(icon("plus").size(14).flex_none().text_color(t.muted))
+        .child(Input.new(this.input).flex_1().min_w(0).h(30)))
+      .child(v_flex().mt(6).px(2).min_h(28).text_size(11).text_color(t.dim)
+        .when(this.note !== null, (el) => el.child(div().id("note").text_color(t.muted).child(this.note)))
+        .when(this.note === null && this.input.value() === "" && !this.isEmpty(m), (el) => el.child(this.hint(t, m))))
       .children(suggestions.map((suggestion, i) => h_flex().id(`sug-${i}`).h(24).px(8).flex_none().items_center().rounded(5)
         .text_size(12).text_color(t.muted).hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => this.pick(cx, suggestion))
         .child(div().min_w(0).truncate().child(suggestion.name))));
   }
 
+  hint(t, m) {
+    const mark = (text) => digits(div()).min_w(0).truncate().text_color(t.muted).child(text);
+    return h_flex().id("hint").gap(5).items_center()
+      .child("e.g.")
+      .child(digits(div()).flex_none().child("Fix login"))
+      .child(mark("@9-13").flex_none())
+      .when(m.currentKey !== null, (el) => el.child(mark(`#${tagOf(m.current.name)}`)));
+  }
+
+  isEmpty(m) {
+    return this.loaded && !this.unlisted && this.lists.every((list) => list.error === null)
+      && m.rows.open.length === 0 && m.rows.done.length === 0 && m.current?.kind !== "pending";
+  }
+
   rows(t, m) {
-    const { open, done } = m.rows;
+    const { done } = m.rows;
+    const { today, upcoming, anytime } = m.sections;
     const errors = [
       ...(this.unlisted ? ["The list folder could not be read"] : []),
       ...this.lists.filter((list) => list.error !== null).map((list) => `${list.file} could not be read: ${list.error}`),
     ];
-    const kids = [
-      ...errors.map((text, i) => div().id(`error-${i}`).px(12).py(4).flex_none().text_size(12).text_color(t.blocked).child(text)),
-      ...open.map((row, i) => this.openRow(t, m, row, i)),
-    ];
-    if (this.loaded && errors.length === 0 && open.length === 0 && done.length === 0 && m.current?.kind !== "pending") {
-      kids.push(div().id("empty").px(12).py(6).flex_none().text_size(12).text_color(t.dim).child("No to-dos yet"));
+    const kids = errors.map((text, i) => div().id(`error-${i}`).px(14).py(4).flex_none().text_size(12).text_color(t.blocked).child(text));
+    let shown = 0;
+    const open = (rows) => rows.map((row) => this.openRow(t, m, row, shown++));
+    if (today.length > 0) kids.push(...this.todayHead(t, m), ...open(today));
+    if (upcoming.length > 0) {
+      kids.push(this.upcomingHead(t, upcoming));
+      if (!this.foldedUpcoming) upcoming.forEach(({ day, rows }, i) => kids.push(this.dayHead(t, m, day, i), ...open(rows)));
     }
+    if (anytime.length > 0) {
+      kids.push(div().id("anytime-head").mx(14).mt(kids.length > 0 ? 16 : 0).mb(4).flex_none().text_size(12).font_semibold().text_color(t.muted).child("Anytime"));
+      if (m.tab === "project") kids.push(...open(anytime));
+      else groupsOf(anytime).forEach((group, i) => kids.push(this.groupHead(t, m, group, i), ...open(group.rows)));
+    }
+    if (this.isEmpty(m)) kids.push(this.empty(t, m));
     if (done.length > 0) {
       const { rows, rest } = this.folded ? { rows: [], rest: 0 } : shownDone(done, this.more);
       kids.push(this.doneHead(t, m, done.length), ...rows.map((row, i) => this.doneRow(t, m, row, i)));
       if (rest > 0) {
-        kids.push(div().id("more").px(12).py(4).flex_none().text_size(12).text_color(t.muted).hover((s) => s.text_color(t.foreground))
+        kids.push(div().id("more").ml(10).mt(2).px(4).py(4).flex_none().text_size(12).text_color(t.muted).hover((s) => s.text_color(t.foreground))
           .on_click((_e, cx) => {
             this.more += MORE;
             cx.notify();
@@ -478,69 +576,133 @@ export default class Todo extends View {
     return v_flex().id("rows").flex_1().min_h(0).overflow_y_scrollbar().pb(8).children(kids);
   }
 
-  row(t, m, row, id) {
-    return h_flex().id(id).h(ROW_H).pl(9).pr(12).gap(5).flex_none().items_center()
+  empty(t, m) {
+    return v_flex().id("empty").mx(14).gap(6).flex_none()
+      .child(div().font_semibold().child(m.tab === "project" ? `Nothing to do in ${m.current.name}` : "Nothing to do"))
+      .child(div().text_size(12).line_height(18).text_color(t.muted).child("Type a to-do and press Enter. End it with @9-13 to plan when you will do it."));
+  }
+
+  todayHead(t, m) {
+    const strip = stripOf(m.sections.today, m.now);
+    const overlap = strip && overlapText(strip.overlaps);
+    const small = (text) => div().flex_none().text_size(11).text_color(t.muted).child(text);
+    return [
+      h_flex().id("today-head").px(14).gap(8).flex_none().items_baseline()
+        .child(div().text_size(12).font_semibold().child("Today"))
+        .child(small(dayText(m.now.day)))
+        .child(div().flex_1())
+        .when(strip !== null, (el) => el.child(small(`${lengthText(strip.planned)} planned`))),
+      ...(strip ? [dayStrip(t, strip)] : []),
+      ...(overlap ? [div().id("overlap").mx(14).mb(8).flex_none().text_size(11).text_color(t.blocked).child(overlap)] : []),
+    ];
+  }
+
+  foldHead(t, { id, fold, label, count, folded, click }) {
+    return h_flex().id(id).h(28).mt(14).ml(10).mr(14).gap(4).flex_none().items_center().text_size(12).text_color(t.muted)
+      .child(h_flex().id(fold).h(24).px(4).gap(4).items_center().rounded(6).hover((s) => s.bg(t.hover)).on_click((_e, cx) => click(cx))
+        .child(icon(folded ? "chevron-right" : "chevron-down").size(12))
+        .child(label)
+        .child(div().text_color(t.dim).child(String(count))));
+  }
+
+  upcomingHead(t, upcoming) {
+    return this.foldHead(t, {
+      id: "upcoming-head", fold: "fold-upcoming", label: "Upcoming", folded: this.foldedUpcoming,
+      count: upcoming.reduce((sum, { rows }) => sum + rows.length, 0), click: (cx) => this.foldUpcoming(cx),
+    });
+  }
+
+  dayHead(t, m, day, i) {
+    const name = dayName(day, m.now.day);
+    const date = dayText(day);
+    return h_flex().id(`day-${i}`).h(24).pl(38).gap(6).flex_none().items_center().text_size(11).text_color(t.muted)
+      .child(div().font_semibold().child(name))
+      .when(name !== date, (el) => el.child(date));
+  }
+
+  groupHead(t, m, group, i) {
+    return h_flex().id(`group-${i}`).h(26).mx(6).mt(i > 0 ? 6 : 0).pl(4).pr(8).gap(4).flex_none().items_center().text_color(t.muted)
+      .child(h_flex().size(24).flex_none().items_center().justify_center().child(this.dot(m.colors[group.key] ?? t.dim, 8)))
+      .child(div().flex_1().min_w(0).truncate().text_size(12).font_medium().child(group.name))
+      .child(div().flex_none().text_size(11).text_color(t.dim).child(String(group.rows.length)));
+  }
+
+  row(t, row, id, tip) {
+    return h_flex().id(id).h(ROW_H).mx(6).pl(4).pr(8).gap(4).flex_none().items_center().rounded(6)
       .hover((s) => s.bg(t.hover))
       .on_hover((over, cx) => this.hover(cx, rowId(row), over))
-      .when(row.text !== "", (el) => el.tooltip(row.text));
+      .when(tip !== "", (el) => el.tooltip(tip));
   }
 
-  // Wider than the mark it holds, so the click does not have to land on a 14 px ring.
+  // Wider than the mark it holds, so the click does not have to land on a 16 px ring.
   mark(id, name, color, click) {
-    return h_flex().id(id).size(20).flex_none().items_center().justify_center().on_click((_e, cx) => click(cx))
-      .child(svg(icon(name)).size(14).text_color(color));
+    return h_flex().id(id).size(24).flex_none().items_center().justify_center().on_click((_e, cx) => click(cx))
+      .child(icon(name).size(16).text_color(color));
   }
 
-  // After the text: the project's name in All, then room for the cross so the text does not move when it shows.
-  tail(t, m, row, id) {
+  // After the text: what the row says about its time, its project's name, then room for the cross so nothing moves when it shows.
+  tail(t, row, id, { note = "", tone = t.dim, name = "" } = {}) {
     const cross = () => h_flex().id(id).size_full().items_center().justify_center().rounded(4).text_color(t.muted)
       .hover((s) => s.bg(t.raised))
       .on_click((_e, cx) => this.saveRow(cx, row, (file) => removeItem(file, refOf(row))))
-      .child(svg(icon("close")).size(12));
+      .child(icon("close").size(12));
+    const small = (text, color) => div().flex_none().text_size(11).text_color(color).child(text);
     return [
-      ...(m.tab === "all" ? [div().flex_none().max_w(110).truncate().text_size(11).text_color(t.dim).child(row.name)] : []),
+      ...(note !== "" ? [small(note, tone)] : []),
+      ...(name !== "" ? [small(name, t.muted).ml(4).max_w(110).truncate()] : []),
       div().flex_none().w(18).h(18).when(this.hovered === rowId(row), (el) => el.child(cross())),
     ];
   }
 
   openRow(t, m, row, i) {
     if (this.editing?.id === rowId(row)) return this.editRow(t);
-    return this.row(t, m, row, `item-${i}`)
+    const state = row.at && stateOf(row.at, m.now);
+    const tone = state === "late" ? t.blocked : state === "now" ? t.accent : null;
+    const passed = state === "late" && row.at.day < m.now.day;
+    const tip = [...(passed ? [`${dayText(row.at.day)} ${rangeText(row.at)}`] : []), ...(row.text !== "" ? [row.text] : [])].join(" · ");
+    const inAll = m.tab === "all";
+    const now = state === "now";
+    return this.row(t, row, `item-${i}`, tip)
+      .when(now, (el) => el.bg(faded(t.accent, TINT)))
       .child(this.mark(`tick-${i}`, "circle", m.colors[row.key] ?? t.dim, (cx) => this.tick(cx, row)))
+      .when(row.at !== null, (el) => el.child(digits(div()).id(`time-${i}`).w(86).flex_none().text_size(12).text_color(tone ?? t.muted)
+        .when(now, (time) => time.font_semibold())
+        .child(timeOf(row.at, m.now))))
       .child(div().id(`text-${i}`).flex_1().min_w(0).truncate()
+        .when(now, (text) => text.font_semibold())
         .on_mouse_down("left", (e, cx) => {
           if (e.click_count === 2) this.startEdit(cx, row);
         })
         .child(row.text))
-      .children(this.tail(t, m, row, `del-${i}`));
+      .children(this.tail(t, row, `del-${i}`, {
+        note: row.at && !(inAll && state === "later") ? tailOf(row.at, m.now) : "",
+        tone: tone ?? t.dim,
+        name: inAll && row.at ? row.name : "",
+      }));
   }
 
   editRow(t) {
-    return h_flex().id("edit").h(ROW_H).px(10).flex_none().items_center()
+    return h_flex().id("edit").h(ROW_H).mx(6).px(4).flex_none().items_center()
       .on_key_down((e, cx) => {
         if (e.keystroke !== "escape") return;
         cx.stop_propagation();
         this.cancelEdit(cx);
       })
       .on_mouse_down_out((_e, cx) => this.saveEdit(cx))
-      .child(Input.new(this.editing.input).flex_1().h(24).px(6).rounded(4).border(1).border_color(t.input).bg(t.background));
+      .child(Input.new(this.editing.input).flex_1().h(28).px(8).rounded(6).border(1).border_color(t.input).bg(t.background));
   }
 
   doneHead(t, m, count) {
-    return h_flex().id("done-head").h(ROW_H).mt(6).px(12).gap(6).flex_none().items_center().text_size(12).text_color(t.muted)
-      .child(h_flex().id("fold").gap(4).items_center().on_click((_e, cx) => this.fold(cx))
-        .child(svg(icon(this.folded ? "chevron-right" : "chevron-down")).size(12))
-        .child("Done")
-        .child(div().text_color(t.dim).child(String(count))))
+    return this.foldHead(t, { id: "done-head", fold: "fold", label: "Done", count, folded: this.folded, click: (cx) => this.fold(cx) })
       .child(div().flex_1())
-      .child(div().id("clear").px(6).rounded(4).hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.clear(cx))
+      .child(h_flex().id("clear").h(24).px(6).items_center().rounded(6).hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.clear(cx))
         .child(this.confirm?.scope === m.scope ? `Clear ${count}?` : "Clear"));
   }
 
   doneRow(t, m, row, i) {
-    return this.row(t, m, row, `done-${i}`)
+    return this.row(t, row, `done-${i}`, row.text)
       .child(this.mark(`untick-${i}`, "done", t.dim, (cx) => this.saveRow(cx, row, (file) => setDone(file, refOf(row), null))))
       .child(div().flex_1().min_w(0).truncate().text_color(t.muted).line_through().child(row.text))
-      .children(this.tail(t, m, row, `done-del-${i}`));
+      .children(this.tail(t, row, `done-del-${i}`, { name: m.tab === "all" ? row.name : "" }));
   }
 }
