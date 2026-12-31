@@ -1,10 +1,10 @@
 import { View, div } from "gpui-kit";
-import { h_flex, v_flex, InputState, Input } from "gpui-base";
+import { h_flex, v_flex, InputState, Input, Popup, ScrollHandle } from "gpui-base";
 import {
-  spaces, panes, theme, layout, shared, home, exec, readTextFile, writeTextFile, watchFolder, nextCommand, notify, checking, window,
+  spaces, panes, theme, layout, shared, home, exec, readTextFile, writeTextFile, watchFolder, nextCommand, notify, checking, window, settings,
 } from "herdr";
 import { cleanBody, addItem, setDone, editItem, removeItem, clearDone, setTitle, stamp } from "./file.js";
-import { parseAdd, suggest, complete, tagOf } from "./names.js";
+import { parseAdd, typedTag, suggest, complete, tagOf } from "./names.js";
 import { gitArgs, rootOf, projectsOf, unasked } from "./projects.js";
 import { readLists, listFor, rowsOf, shownDone, knownProjects, colorsOf } from "./lists.js";
 import { findArgs, readFind, applyChange, createList } from "./store.js";
@@ -34,6 +34,8 @@ const ROUNDS = 3;
 const MINUTE = 60_000;
 const ROW_H = 32;
 const TINT = "24";
+const NAME_H = 28;
+const NAMES_SHOWN = 8;
 
 const rowId = (row) => `${row.path}\n${row.nth}\n${row.line}`;
 const refOf = (row) => ({ line: row.line, nth: row.nth });
@@ -73,6 +75,10 @@ export default class Todo extends View {
     this.spent = [];
     this.minute = null;
     this.typing = false;
+    this.lit = 0;
+    this.namesShut = false;
+    this.namesAt = ScrollHandle.new();
+    this.fieldWidth = null;
     this.placeholder = PLACEHOLDER;
     this.input = this.addField(PLACEHOLDER, "");
     this.opened = shared(OPENED_KEY);
@@ -95,8 +101,14 @@ export default class Todo extends View {
     const on = (event, handle) => input.on(event, (_e, cx) => {
       if (input === this.input) handle(cx);
     });
-    on("submit", (cx) => this.add(cx));
+    on("submit", (cx) => {
+      const names = this.names(this.model());
+      if (names?.found.length > 0) this.pick(cx, names.found[names.lit]);
+      else this.add(cx);
+    });
     on("change", (cx) => {
+      this.lit = 0;
+      this.namesShut = false;
       if (this.note !== null && input.value() !== this.noteFor) this.note = null;
       cx.notify();
     });
@@ -289,6 +301,7 @@ export default class Todo extends View {
   }
 
   letGo(cx) {
+    this.namesShut = true;
     this.input.blur();
     this.saveEdit(cx);
   }
@@ -421,8 +434,29 @@ export default class Todo extends View {
     if (this.editing) this.endEdit(cx);
   }
 
-  pick(cx, suggestion) {
-    const next = complete(this.input.value(), suggestion.tag);
+  // The projects a #name being typed could mean, or null while the list is not to be seen.
+  names(m) {
+    const found = this.namesShut ? null : suggest(this.input.value(), m.known);
+    return found && { found, lit: Math.min(this.lit, Math.max(0, found.length - 1)) };
+  }
+
+  addKey(e, cx) {
+    const names = this.names(this.model());
+    const picking = names !== null && names.found.length > 0;
+    if (e.keystroke === "escape") {
+      if (names) this.namesShut = true;
+      else this.input.blur();
+    } else if (picking && (e.keystroke === "down" || e.keystroke === "up")) {
+      this.lit = (names.lit + (e.keystroke === "down" ? 1 : names.found.length - 1)) % names.found.length;
+      this.namesAt.scroll_to_item(this.lit);
+    } else if (picking && e.keystroke === "tab") this.pick(cx, names.found[names.lit]);
+    else return;
+    cx.stop_propagation();
+    cx.notify();
+  }
+
+  pick(cx, project) {
+    const next = complete(this.input.value(), project.tag);
     this.input.set_value(next);
     this.input.focus();
     this.input.set_selected_range({ start: next.length, end: next.length });
@@ -507,23 +541,45 @@ export default class Todo extends View {
   }
 
   adder(t, m) {
-    const suggestions = suggest(this.input.value(), m.known) ?? [];
-    return v_flex().id("add").px(12).flex_none()
-      .on_key_down((e, cx) => {
-        if (e.keystroke !== "escape") return;
-        cx.stop_propagation();
-        this.input.blur();
+    const names = this.names(m);
+    const box = h_flex().id("add-box").h(34).pl(10).pr(5).gap(8).items_center().rounded(8).border(1).border_color(this.typing ? t.accent : t.input).bg(t.background)
+      .on_size_change((size, cx) => {
+        const width = size.width / (Number(settings().zoom) || 1);
+        if (width === this.fieldWidth) return;
+        this.fieldWidth = width;
+        cx.notify();
       })
-      .child(h_flex().h(34).pl(10).pr(5).gap(8).items_center().rounded(8).border(1).border_color(this.typing ? t.accent : t.input).bg(t.background)
-        .child(icon("plus").size(14).flex_none().text_color(t.muted))
-        .child(Input.new(this.input).flex_1().min_w(0).h(30)))
+      .child(icon("plus").size(14).flex_none().text_color(t.muted))
+      .child(Input.new(this.input).flex_1().min_w(0).h(30));
+    return v_flex().id("add").px(12).flex_none()
+      .on_key_down((e, cx) => this.addKey(e, cx))
+      .child(Popup.new("names-popup", box).w_full().when(names !== null, (el) => el.content(this.nameList(t, m, names))))
       .child(v_flex().mt(6).px(2).min_h(28).text_size(11).text_color(t.dim)
         .when(this.note !== null, (el) => el.child(div().id("note").text_color(t.muted).child(this.note)))
-        .when(this.note === null && this.input.value() === "" && !this.isEmpty(m), (el) => el.child(this.hint(t, m))))
-      .children(suggestions.map((suggestion, i) => h_flex().id(`sug-${i}`).h(24).px(8).flex_none().items_center().rounded(5)
-        .text_size(12).text_color(t.muted).hover((s) => s.bg(t.hover))
-        .on_click((_e, cx) => this.pick(cx, suggestion))
-        .child(div().min_w(0).truncate().child(suggestion.name))));
+        .when(this.note === null && this.input.value() === "" && !this.isEmpty(m), (el) => el.child(this.hint(t, m))));
+  }
+
+  nameList(t, m, { found, lit }) {
+    const typed = typedTag(this.input.value());
+    const row = (project, i) => h_flex().id(`name-${i}`).h(NAME_H).px(8).gap(8).flex_none().items_center().rounded(6)
+      .when(i === lit, (el) => el.bg(t.selected)).when(i !== lit, (el) => el.hover((s) => s.bg(t.hover)))
+      .on_click((_e, cx) => this.pick(cx, project))
+      .child(project.open ? this.dot(m.colors[project.key] ?? t.dim, 8) : div().size(8).flex_none().rounded(4).border(1.5).border_color(t.dim))
+      .child(div().flex_1().min_w(0).truncate().child(project.name))
+      .when(project.key === m.currentKey || !project.open, (el) => el
+        .child(div().flex_none().text_size(11).text_color(t.dim).child(project.key === m.currentKey ? "current" : "closed")));
+    const none = typed === "" ? "Type a letter of the project's name" : `No project matches #${typed} · it stays as text`;
+    return v_flex().id("names").mt(4).p(4).rounded(8).border(1).border_color(t.border).bg(t.raised).shadow_lg().text_size(13).text_color(t.foreground)
+      .when(this.fieldWidth !== null, (el) => el.w(this.fieldWidth))
+      .on_mouse_down_out((_e, cx) => {
+        this.namesShut = true;
+        cx.notify();
+      })
+      .on_scroll_wheel((_e, cx) => cx.stop_propagation())
+      .child(found.length === 0
+        ? h_flex().id("no-name").h(NAME_H).px(8).items_center().text_size(12).text_color(t.muted).child(div().min_w(0).truncate().child(none))
+        : v_flex().id("name-list").track_scroll(this.namesAt).when(found.length > NAMES_SHOWN, (el) => el.h(NAMES_SHOWN * NAME_H).overflow_y_scrollbar()).children(found.map(row)))
+      .child(h_flex().h(24).mt(4).px(8).pt(2).flex_none().items_center().border_t(1).border_color(t.border).text_size(11).text_color(t.dim).child("↑ ↓ move · Enter pick · Esc close"));
   }
 
   hint(t, m) {

@@ -55,11 +55,22 @@ export async function type(m, text, id = "add") {
   return field;
 }
 
-export async function enter(m, text, id = "add") {
-  const field = await type(m, text, id);
+export async function submit(m, id = "add") {
+  const field = fieldIn(m, id);
   field.emit("submit", m.cx);
   await m.advance(0);
   return field;
+}
+
+export async function enter(m, text, id = "add") {
+  await type(m, text, id);
+  return submit(m, id);
+}
+
+// A key as the element around the field hears it.
+export async function key(m, keystroke, id = "add") {
+  await m.fire(id, "on_key_down", { keystroke });
+  await m.advance(0);
 }
 
 export const handler = (m, id, name) => m.find(id).calls.find(([key]) => key === name).at(-1);

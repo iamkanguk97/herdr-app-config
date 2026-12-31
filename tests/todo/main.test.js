@@ -138,30 +138,9 @@ test("#name of an open space with no list yet makes that space's list", async ()
 test("white space alone, or a #name alone, adds nothing", async () => {
   const m = await start({ files: TWO_FILES() });
   await enter(m, "   ");
-  const field = await enter(m, "#other");
+  const field = await enter(m, "#other ");
   assert.deepEqual(host.fileWrites, []);
-  assert.equal(field.value(), "#other");
-});
-
-test("while a #name is typed, the projects it could mean are listed under the field", async () => {
-  const m = await start({ files: TWO_FILES() });
-  assert.equal(m.find("sug-0"), null);
-  await type(m, "fix #o");
-  assert.deepEqual(rowTexts(m, "sug"), ["other"]);
-  await type(m, "fix #");
-  assert.deepEqual(rowTexts(m, "sug"), ["app"]);
-  await type(m, "fix #zz");
-  assert.equal(m.find("sug-0"), null);
-});
-
-test("a click on a suggestion finishes the name and leaves the keyboard in the field", async () => {
-  const m = await start({ files: TWO_FILES() });
-  const field = await type(m, "fix #o");
-  await m.fire("sug-0", "on_click");
-  assert.equal(field.value(), "fix #other ");
-  assert.equal(host.typing, field);
-  assert.deepEqual(field.range, { start: 11, end: 11 });
-  assert.equal(m.find("sug-0"), null);
+  assert.equal(field.value(), "#other ");
 });
 
 test("a space on another computer: the project tab says so, All is shown, and a to-do needs a #name", async () => {
@@ -182,7 +161,7 @@ test("a space on another computer: the project tab says so, All is shown, and a 
   assert.equal(field.value(), "do it");
   await type(m, "do it #app");
   assert.equal(m.find("note"), null);
-  await enter(m, "do it #app");
+  await enter(m, "do it #app ");
   assert.match(fileOf("app.md"), /- \[ \] do it\n$/);
 });
 
