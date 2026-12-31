@@ -9,10 +9,12 @@ import { gitArgs, rootOf, projectsOf, unasked } from "./projects.js";
 import { readLists, listFor, rowsOf, shownDone, knownProjects, colorsOf } from "./lists.js";
 import { findArgs, readFind, applyChange, createList } from "./store.js";
 import { isShown } from "./shown.js";
-import { localNow, dayText, dayName, rangeText, lengthText } from "./when.js";
+import { localNow, dayText, dayName, rangeText, lengthText, sameAt } from "./when.js";
 import { stateOf, tailOf, timeOf, sectionsOf, groupsOf, stripOf, overlapText } from "./agenda.js";
 import { icon, digits, faded } from "./look.js";
 import { dayStrip } from "./strip.js";
+import { firstFree } from "./timing.js";
+import { Controls } from "./controls.js";
 
 const BLOCK = "todo";
 const OPENED_KEY = "todo.opened";
@@ -75,6 +77,11 @@ export default class Todo extends View {
     this.spent = [];
     this.minute = null;
     this.typing = false;
+    // The new to-do's time as the controls set it. A time typed in the text goes before it.
+    this.plan = null;
+    // An @ word the person said is text.
+    this.keep = null;
+    this.controls = null;
     this.lit = 0;
     this.namesShut = false;
     this.namesAt = ScrollHandle.new();
@@ -110,6 +117,7 @@ export default class Todo extends View {
       this.lit = 0;
       this.namesShut = false;
       if (this.note !== null && input.value() !== this.noteFor) this.note = null;
+      this.readTime();
       cx.notify();
     });
     for (const [event, typing] of [["focus", true], ["blur", false]]) {
@@ -296,12 +304,18 @@ export default class Todo extends View {
       this.input.focus();
       this.input.set_selected_range(old.selected_range());
     }
-    this.spent.push({ input: old, since: this.renders });
+    this.free(old);
     cx.notify();
+  }
+
+  // Fields still drawn cannot be freed at once; reconcile() frees them after the next render.
+  free(...inputs) {
+    this.spent.push(...inputs.map((input) => ({ input, since: this.renders })));
   }
 
   letGo(cx) {
     this.namesShut = true;
+    this.closeControls(cx);
     this.input.blur();
     this.saveEdit(cx);
   }
@@ -312,11 +326,92 @@ export default class Todo extends View {
     cx.notify();
   }
 
+  typed(m) {
+    return parseAdd(this.input.value(), m.known, this.keep);
+  }
+
+  // The time the to-do being typed will have, or null.
+  timeSet(m, { time } = this.typed(m)) {
+    return time ? { day: m.now.day, ...time } : this.plan;
+  }
+
+  // After each change of the text: a time typed in it takes over from the one the controls set.
+  readTime() {
+    if (this.keep !== null && !this.input.value().split(/\s+/).includes(this.keep)) this.keep = null;
+    const m = this.model();
+    const typed = this.typed(m);
+    if (typed.time) {
+      this.plan = null;
+      const at = this.timeSet(m, typed);
+      if (this.controls && !sameAt(at, this.controls.at)) this.controls.show(at);
+    } else if (this.controls) this.plan = this.controls.at;
+  }
+
+  // The space keeps a #name at the end from opening the list of names again.
+  dropTypedTime() {
+    const { word, rest } = this.typed(this.model());
+    if (word !== null) this.input.set_value(rest === "" ? "" : `${rest} `);
+  }
+
+  toggleControls(cx) {
+    if (this.controls) this.closeControls(cx);
+    else {
+      const m = this.model();
+      const typed = this.typed(m);
+      const at = this.timeSet(m, typed) ?? firstFree(m.rows.open, m.now);
+      if (!typed.time) this.plan = at;
+      const controls = new Controls(at, () => {
+        this.dropTypedTime();
+        this.plan = controls.at;
+      });
+      this.controls = controls;
+      cx.notify();
+    }
+    this.input.focus();
+  }
+
+  closeControls(cx) {
+    if (!this.controls) return;
+    const { controls } = this;
+    controls.settleAll(cx);
+    this.controls = null;
+    this.free(...controls.close());
+    cx.notify();
+  }
+
+  clearTime(cx) {
+    this.closeControls(cx);
+    this.dropTypedTime();
+    this.plan = null;
+    cx.notify();
+  }
+
+  // The chip's cross: a typed time turns back into the text it was.
+  dropChip(cx) {
+    this.keep = this.typed(this.model()).word ?? this.keep;
+    this.plan = null;
+    cx.notify();
+  }
+
+  addNow(cx) {
+    this.add(cx);
+    this.input.focus();
+  }
+
   add(cx) {
+    if (this.controls && !this.controls.settleAll(cx)) {
+      cx.notify();
+      return;
+    }
     const m = this.model();
     const raw = this.input.value();
-    const { text, key, time } = parseAdd(raw, m.known);
-    if (text === "") return;
+    const typed = this.typed(m);
+    const { text, key } = typed;
+    const at = this.timeSet(m, typed);
+    if (text === "") {
+      if (at) this.say(cx, "Type a to-do first");
+      return;
+    }
     const target = m.known.find((project) => project.key === (key ?? m.currentKey));
     if (!target) {
       this.say(cx, m.current?.kind === "remote" ? "This space is on another computer. Name a project with #name."
@@ -324,14 +419,20 @@ export default class Todo extends View {
         : "No space is shown. Name a project with #name.");
       return;
     }
-    const at = time && { day: m.now.day, ...time };
+    const { plan, keep } = this;
+    this.closeControls(cx);
     this.input.set_value("");
+    this.plan = null;
+    this.keep = null;
     this.note = null;
     cx.notify();
     cx.spawn(async (cx) => {
       const problem = await this.put(cx, target, (file) => addItem(file, text, at));
       if (problem !== null) {
-        if (this.input.value() === "") this.input.set_value(raw);
+        if (this.input.value() === "" && this.plan === null) {
+          this.input.set_value(raw);
+          Object.assign(this, { plan, keep });
+        }
         if (problem.note) this.say(cx, problem.note);
         else this.notSaved(problem.file);
       }
@@ -395,16 +496,17 @@ export default class Todo extends View {
     cx.notify();
   }
 
-  startEdit(cx, row) {
+  // The card in the row's place, opened as the button goes down: an open card above closes on the same press, and the
+  // row has moved from under the pointer by the time the button is up. A to-do with no time gets the time controls only when they are asked for.
+  startEdit(cx, row, timing = false) {
     this.saveEdit(cx);
     const input = InputState.new({ value: row.text, placeholder: "To-do" });
-    this.editing = { id: rowId(row), row, input };
-    // A field that is no longer the one being edited still gets its blur, after the next edit may have begun.
-    const save = (_e, cx) => {
-      if (this.editing?.input === input) this.saveEdit(cx);
-    };
-    input.on("submit", save);
-    input.on("blur", save);
+    this.editing = { id: rowId(row), row, input, controls: null };
+    if (row.at) this.editing.controls = new Controls(row.at, () => {});
+    else if (timing) this.timeEdit(cx);
+    input.on("submit", (_e, cx) => {
+      if (this.editing?.input === input) this.keepEdit(cx);
+    });
     cx.timer.after(0, () => {
       if (this.editing?.input !== input) return;
       input.focus();
@@ -413,21 +515,39 @@ export default class Todo extends View {
     cx.notify();
   }
 
-  // The edit is over before the field gives up the keyboard, so the blur that follows saves nothing twice.
+  timeEdit(cx) {
+    const m = this.model();
+    this.editing.controls = new Controls(firstFree(m.rows.open, m.now), () => {});
+    cx.notify();
+  }
+
+  // The edit is over before its fields give up the keyboard, so what they still hear changes nothing.
   endEdit(cx) {
-    const { row, input } = this.editing;
+    const { row, input, controls } = this.editing;
     const text = cleanBody(input.value());
     this.editing = null;
     input.blur();
-    this.spent.push({ input, since: this.renders });
+    this.free(input, ...(controls ? controls.close() : []));
     cx.notify();
-    return { row, text };
+    return { row, text: text === row.text ? "" : text, at: controls && !sameAt(controls.at, row.at) ? controls.at : undefined };
+  }
+
+  // Save and Enter: a field that holds no time says so first.
+  keepEdit(cx) {
+    if (this.editing.controls?.settleAll(cx) === false) cx.notify();
+    else this.saveEdit(cx);
   }
 
   saveEdit(cx) {
     if (!this.editing) return;
+    this.editing.controls?.settleAll(cx);
+    const { row, text, at } = this.endEdit(cx);
+    if (text !== "" || at) this.saveRow(cx, row, (file) => editItem(file, refOf(row), text, at));
+  }
+
+  removeTime(cx) {
     const { row, text } = this.endEdit(cx);
-    if (text !== "" && text !== row.text) this.saveRow(cx, row, (file) => editItem(file, refOf(row), text));
+    if (text !== "" || row.at) this.saveRow(cx, row, (file) => editItem(file, refOf(row), text, null));
   }
 
   cancelEdit(cx) {
@@ -445,7 +565,10 @@ export default class Todo extends View {
     const picking = names !== null && names.found.length > 0;
     if (e.keystroke === "escape") {
       if (names) this.namesShut = true;
-      else this.input.blur();
+      else if (this.controls) {
+        this.closeControls(cx);
+        this.input.focus();
+      } else this.input.blur();
     } else if (picking && (e.keystroke === "down" || e.keystroke === "up")) {
       this.lit = (names.lit + (e.keystroke === "down" ? 1 : names.found.length - 1)) % names.found.length;
       this.namesAt.scroll_to_item(this.lit);
@@ -542,6 +665,7 @@ export default class Todo extends View {
 
   adder(t, m) {
     const names = this.names(m);
+    const at = this.timeSet(m);
     const box = h_flex().id("add-box").h(34).pl(10).pr(5).gap(8).items_center().rounded(8).border(1).border_color(this.typing ? t.accent : t.input).bg(t.background)
       .on_size_change((size, cx) => {
         const width = size.width / (Number(settings().zoom) || 1);
@@ -550,13 +674,60 @@ export default class Todo extends View {
         cx.notify();
       })
       .child(icon("plus").size(14).flex_none().text_color(t.muted))
-      .child(Input.new(this.input).flex_1().min_w(0).h(30));
+      .child(Input.new(this.input).flex_1().min_w(0).h(30))
+      .child(h_flex().id("clock").size(24).flex_none().items_center().justify_center().rounded(6).tooltip("Set a time")
+        .when(at !== null, (el) => el.bg(t.selected)).when(at === null, (el) => el.hover((s) => s.bg(t.hover)))
+        .on_click((_e, cx) => this.toggleControls(cx))
+        .child(icon("clock").size(15).text_color(at ? t.accent : t.muted)));
     return v_flex().id("add").px(12).flex_none()
       .on_key_down((e, cx) => this.addKey(e, cx))
+      .when(this.controls !== null, (el) => el.on_mouse_down_out((_e, cx) => {
+        // The list of names lies outside this box, and closes itself.
+        if (this.names(this.model()) === null) this.closeControls(cx);
+      }))
       .child(Popup.new("names-popup", box).w_full().when(names !== null, (el) => el.content(this.nameList(t, m, names))))
-      .child(v_flex().mt(6).px(2).min_h(28).text_size(11).text_color(t.dim)
+      .when(this.controls !== null, (el) => el.child(this.addControls(t, m)))
+      .child(v_flex().mt(6).px(2).pb(this.controls ? 8 : 0).min_h(this.controls ? 0 : 28).gap(4).text_size(11).text_color(t.dim)
+        .when(at !== null && this.controls === null, (el) => el.child(this.chip(t, m, at)))
         .when(this.note !== null, (el) => el.child(div().id("note").text_color(t.muted).child(this.note)))
-        .when(this.note === null && this.input.value() === "" && !this.isEmpty(m), (el) => el.child(this.hint(t, m))));
+        .when(this.note === null && at === null && this.input.value() === "" && !this.isEmpty(m), (el) => el.child(this.hint(t, m))));
+  }
+
+  button(t, id, label, click, look = "plain") {
+    return h_flex().id(id).h(28).px(look === "plain" ? 6 : look === "main" ? 14 : 12).flex_none().items_center().rounded(6).text_size(12)
+      .when(look === "main", (el) => el.bg(t.accent).text_color(t.accent_foreground).font_semibold())
+      .when(look === "line", (el) => el.border(1).border_color(t.border))
+      .when(look === "plain", (el) => el.text_color(t.muted))
+      .when(look !== "main", (el) => el.hover((s) => s.bg(t.hover)))
+      .on_click((_e, cx) => click(cx))
+      .child(label);
+  }
+
+  panel(t, id) {
+    return v_flex().id(id).p(10).gap(10).flex_none().rounded(8).border(1).border_color(t.border).bg(t.background);
+  }
+
+  addControls(t, m) {
+    return this.panel(t, "controls").mt(6)
+      .children(this.controls.draw(t, m.now, m.rows.open))
+      .child(h_flex().items_center()
+        .child(this.button(t, "no-time", "No time", (cx) => this.clearTime(cx)))
+        .child(div().flex_1())
+        .child(this.button(t, "add-now", "Add", (cx) => this.addNow(cx), "main")));
+  }
+
+  chip(t, m, at) {
+    return h_flex().h(28).gap(6).items_center()
+      .child(h_flex().id("chip").h(24).min_w(0).pl(8).pr(4).gap(6).items_center().rounded(6).bg(t.raised).text_size(12).text_color(t.foreground)
+        .child(icon("clock").size(13).flex_none().text_color(t.accent))
+        .child(div().flex_none().child(dayName(at.day, m.now.day)))
+        .child(digits(div()).flex_none().child(rangeText(at)))
+        .child(div().flex_none().text_color(t.muted).child(lengthText(at.end - at.start)))
+        .child(h_flex().id("chip-x").size(20).flex_none().items_center().justify_center().rounded(5).text_color(t.muted).hover((s) => s.bg(t.hover))
+          .on_click((_e, cx) => this.dropChip(cx))
+          .child(icon("close").size(11))))
+      .child(div().flex_1())
+      .child(div().min_w(0).truncate().child("Enter to add"));
   }
 
   nameList(t, m, { found, lit }) {
@@ -697,21 +868,26 @@ export default class Todo extends View {
   }
 
   // After the text: what the row says about its time, its project's name, then room for the cross so nothing moves when it shows.
-  tail(t, row, id, { note = "", tone = t.dim, name = "" } = {}) {
+  tail(t, row, id, { note = "", tone = t.dim, name = "", clock = null } = {}) {
     const cross = () => h_flex().id(id).size_full().items_center().justify_center().rounded(4).text_color(t.muted)
       .hover((s) => s.bg(t.raised))
       .on_click((_e, cx) => this.saveRow(cx, row, (file) => removeItem(file, refOf(row))))
       .child(icon("close").size(12));
     const small = (text, color) => div().flex_none().text_size(11).text_color(color).child(text);
+    const over = this.hovered === rowId(row);
     return [
+      ...(clock ? [div().flex_none().w(20).h(20).when(over, (el) => el.child(h_flex().id(clock.id).size_full().items_center().justify_center().rounded(4)
+        .text_color(t.muted).hover((s) => s.bg(t.raised)).tooltip("Set a time")
+        .on_mouse_down("left", (_e, cx) => clock.press(cx))
+        .child(icon("clock").size(14))))] : []),
       ...(note !== "" ? [small(note, tone)] : []),
       ...(name !== "" ? [small(name, t.muted).ml(4).max_w(110).truncate()] : []),
-      div().flex_none().w(18).h(18).when(this.hovered === rowId(row), (el) => el.child(cross())),
+      div().flex_none().w(18).h(18).when(over, (el) => el.child(cross())),
     ];
   }
 
   openRow(t, m, row, i) {
-    if (this.editing?.id === rowId(row)) return this.editRow(t);
+    if (this.editing?.id === rowId(row)) return this.card(t, m, row);
     const state = row.at && stateOf(row.at, m.now);
     const tone = state === "late" ? t.blocked : state === "now" ? t.accent : null;
     const passed = state === "late" && row.at.day < m.now.day;
@@ -722,6 +898,7 @@ export default class Todo extends View {
       .when(now, (el) => el.bg(faded(t.accent, TINT)))
       .child(this.mark(`tick-${i}`, "circle", m.colors[row.key] ?? t.dim, (cx) => this.tick(cx, row)))
       .when(row.at !== null, (el) => el.child(digits(div()).id(`time-${i}`).w(86).flex_none().text_size(12).text_color(tone ?? t.muted)
+        .on_mouse_down("left", (_e, cx) => this.startEdit(cx, row))
         .when(now, (time) => time.font_semibold())
         .child(timeOf(row.at, m.now))))
       .child(div().id(`text-${i}`).flex_1().min_w(0).truncate()
@@ -734,18 +911,31 @@ export default class Todo extends View {
         note: row.at && !(inAll && state === "later") ? tailOf(row.at, m.now) : "",
         tone: tone ?? t.dim,
         name: inAll && row.at ? row.name : "",
+        clock: row.at ? null : { id: `clock-${i}`, press: (cx) => this.startEdit(cx, row, true) },
       }));
   }
 
-  editRow(t) {
-    return h_flex().id("edit").h(ROW_H).mx(6).px(4).flex_none().items_center()
+  card(t, m, row) {
+    const { input, controls } = this.editing;
+    const others = m.rows.open.filter((other) => rowId(other) !== rowId(row));
+    return this.panel(t, "edit").mx(6).my(4)
       .on_key_down((e, cx) => {
         if (e.keystroke !== "escape") return;
         cx.stop_propagation();
         this.cancelEdit(cx);
       })
       .on_mouse_down_out((_e, cx) => this.saveEdit(cx))
-      .child(Input.new(this.editing.input).flex_1().h(28).px(8).rounded(6).border(1).border_color(t.input).bg(t.background));
+      .child(h_flex().gap(6).items_center()
+        .child(h_flex().size(24).flex_none().items_center().justify_center().child(icon("circle").size(16).text_color(m.colors[row.key] ?? t.dim)))
+        .child(Input.new(input).flex_1().min_w(0).h(28).px(8).rounded(6).border(1).border_color(t.input).bg(t.chrome)))
+      .children(controls ? controls.draw(t, m.now, others) : [])
+      .child(controls
+        ? h_flex().gap(6).items_center()
+          .child(this.button(t, "remove-time", "Remove time", (cx) => this.removeTime(cx)))
+          .child(div().flex_1())
+          .child(this.button(t, "cancel", "Cancel", (cx) => this.cancelEdit(cx), "line"))
+          .child(this.button(t, "save", "Save", (cx) => this.keepEdit(cx), "main"))
+        : h_flex().pl(30).child(this.button(t, "set-time", "Set a time", (cx) => this.timeEdit(cx), "line")));
   }
 
   doneHead(t, m, count) {

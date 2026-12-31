@@ -265,18 +265,17 @@ test("an emptied edit field leaves the old text", async () => {
   assert.deepEqual(rowTexts(m, "item"), ["one", "two"]);
 });
 
-test("a press outside the edit field, or the keyboard leaving it, saves", async () => {
+test("a press outside the edit field saves, and the keyboard leaving it does not", async () => {
   const m = await start({ files: TWO_FILES() });
   await m.fire("text-0", "on_mouse_down", "left", { click_count: 2 });
-  await type(m, "by a press", "edit");
-  await m.fire("edit", "on_mouse_down_out", {});
-  assert.match(fileOf("app.md"), /- \[ \] by a press\n/);
-  await m.fire("text-1", "on_mouse_down", "left", { click_count: 2 });
-  const field = await type(m, "by leaving", "edit");
+  const field = await type(m, "by a press", "edit");
   field.emit("blur", m.cx);
   await m.advance(0);
-  assert.match(fileOf("app.md"), /- \[ \] by leaving\n/);
-  assert.equal(host.fileWrites.length, 2);
+  assert.deepEqual(host.fileWrites, []);
+  assert.equal(fieldIn(m, "edit").value(), "by a press");
+  await m.fire("edit", "on_mouse_down_out", {});
+  assert.match(fileOf("app.md"), /- \[ \] by a press\n/);
+  assert.equal(host.fileWrites.length, 1);
 });
 
 test("a done to-do does not edit", async () => {
