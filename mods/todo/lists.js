@@ -55,13 +55,13 @@ const hasList = (project) => project?.kind === "project" || project?.kind === "s
 
 export function knownProjects({ lists, spaces, projects, current }) {
   const known = new Map();
-  const add = (key, name, owner) => {
-    if (!known.has(key)) known.set(key, { key, name, owner });
+  const add = (key, name, owner, open) => {
+    if (!known.has(key)) known.set(key, { key, name, owner, open });
   };
-  const open = [current, ...spaces.filter((s) => s.machine === null).map((s) => projects[s.id])];
-  for (const project of open) if (hasList(project)) add(project.key, project.name, ownerOf(project));
+  const inUse = [current, ...spaces.filter((s) => s.machine === null).map((s) => projects[s.id])];
+  for (const project of inUse) if (hasList(project)) add(project.key, project.name, ownerOf(project), true);
   const filed = lists.filter((list) => list.key !== null).map((list) => ({ list, name: nameOf(list, spaces) }));
-  for (const { list, name } of filed.sort((a, b) => byText(a.name, b.name))) add(list.key, name, list.owner);
+  for (const { list, name } of filed.sort((a, b) => byText(a.name, b.name))) add(list.key, name, list.owner, false);
   return [...known.values()];
 }
 

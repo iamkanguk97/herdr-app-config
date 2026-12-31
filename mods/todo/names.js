@@ -1,10 +1,10 @@
 // No herdr import: tests run this file under plain Node.
 
 import { cleanBody } from "./file.js";
+import { readWord } from "./when.js";
 
 const NOT_IN_A_FILE_NAME = /[/\\:*?"<>|\s\x00-\x1f\x7f]+/g;
 const NAME_LENGTH = 80;
-const MAX_SUGGESTIONS = 5;
 
 export function baseName(folder) {
   const path = folder.length > 1 ? folder.replace(/\/+$/, "") : folder;
@@ -35,29 +35,53 @@ function byTag(projects) {
   return tags;
 }
 
-export function parseAdd(raw, projects) {
-  const text = cleanBody(raw);
+// Takes one time and one #name off the two ends, one word after another. `keep` is an @ word left as text.
+// `rest` is what was typed without the time's word.
+export function parseAdd(raw, projects, keep = null) {
+  const typed = cleanBody(raw);
   const tags = byTag(projects);
-  const named = (tag) => tags.get(tag.toLowerCase());
-  const alone = /^#(\S+)$/.exec(text);
-  if (alone && named(alone[1])) return { text: "", key: named(alone[1]).key };
-  const first = /^#(\S+)\s+(.+)$/.exec(text);
-  if (first && named(first[1])) return { text: first[2].trim(), key: named(first[1]).key };
-  const last = /^(.+)\s+#(\S+)$/.exec(text);
-  if (last && named(last[2])) return { text: last[1].trim(), key: named(last[2]).key };
-  return { text, key: null };
+  const out = { text: typed, key: null, time: null, word: null, rest: typed };
+  const take = (word, at) => {
+    const time = out.time === null && word !== keep ? readWord(word) : null;
+    if (time) {
+      const [before, after] = [typed.slice(0, at).trimEnd(), typed.slice(at + word.length).trimStart()];
+      Object.assign(out, { time, word, rest: before && after ? `${before} ${after}` : before || after });
+      return true;
+    }
+    const project = out.key === null && word.startsWith("#") ? tags.get(word.slice(1).toLowerCase()) : undefined;
+    if (project) out.key = project.key;
+    return project !== undefined;
+  };
+  let start = 0;
+  for (;;) {
+    const [first] = /^\S*/.exec(out.text);
+    const [last] = /\S*$/.exec(out.text);
+    if (first !== "" && take(first, start)) {
+      const left = out.text.slice(first.length);
+      out.text = left.trimStart();
+      start += first.length + left.length - out.text.length;
+    } else if (last !== "" && take(last, start + out.text.length - last.length)) {
+      out.text = out.text.slice(0, -last.length).trimEnd();
+    } else return out;
+  }
 }
 
 const TYPED_TAG = /(?:^|\s)#(\S*)$/;
 
+export function typedTag(raw) {
+  return TYPED_TAG.exec(String(raw))?.[1] ?? null;
+}
+
+// null while no #name is being typed. A project no space here uses is listed only once a letter of it is typed.
 export function suggest(raw, projects) {
-  const typed = TYPED_TAG.exec(String(raw));
-  if (!typed) return [];
-  const start = typed[1].toLowerCase();
-  return [...byTag(projects)]
-    .filter(([tag]) => tag.startsWith(start))
-    .slice(0, MAX_SUGGESTIONS)
-    .map(([tag, project]) => ({ key: project.key, name: project.name, tag }));
+  const typed = typedTag(raw)?.toLowerCase();
+  if (typed === undefined) return null;
+  const all = [...byTag(projects)].map(([tag, { key, name, open }]) => ({ key, name, tag, open }));
+  if (typed === "") return all.filter((project) => project.open);
+  return [
+    ...all.filter(({ tag }) => tag.startsWith(typed)),
+    ...all.filter(({ tag }) => !tag.startsWith(typed) && tag.includes(typed)),
+  ];
 }
 
 export function complete(raw, tag) {

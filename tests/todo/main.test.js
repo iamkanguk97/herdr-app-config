@@ -204,7 +204,7 @@ test("while a #name is typed, the projects it could mean are listed under the fi
   await type(m, "fix #o");
   assert.deepEqual(rowTexts(m, "sug"), ["other"]);
   await type(m, "fix #");
-  assert.deepEqual(rowTexts(m, "sug"), ["app", "other"]);
+  assert.deepEqual(rowTexts(m, "sug"), ["app"]);
   await type(m, "fix #zz");
   assert.equal(m.find("sug-0"), null);
 });

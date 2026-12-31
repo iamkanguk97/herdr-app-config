@@ -435,7 +435,7 @@ export default class Todo extends View {
   }
 
   adder(t, m) {
-    const suggestions = suggest(this.input.value(), m.known);
+    const suggestions = suggest(this.input.value(), m.known) ?? [];
     return v_flex().id("add").px(10).pb(8).gap(4).flex_none()
       .on_key_down((e, cx) => {
         if (e.keystroke !== "escape") return;

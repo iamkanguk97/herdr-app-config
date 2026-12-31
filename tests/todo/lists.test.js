@@ -86,17 +86,17 @@ test("Done shows five rows, and ten more each time it is asked", () => {
   assert.deepEqual(shownDone([], 0), { rows: [], rest: 0 });
 });
 
-test("the known projects are the shown one, the open spaces' on this computer, then the lists by name", () => {
+test("the known projects are the shown one, the open spaces' on this computer, then the lists by name, closed", () => {
   const spaces = list(
     space("w1", { name: "one" }), space("w2", { name: "two" }), space("w3", { name: "three" }), space("vps/w4", { machine: "vps" }), space("w5"),
   );
   const projects = { w1: project("/r/app"), w2: own(spaces[1]), w3: project("/r/app"), "vps/w4": { kind: "remote" }, w5: { kind: "pending" } };
   const lists = readLists([projectFile("zed.md", "/r/zed"), spaceFile("closed.md", "w0", "Closed one"), projectFile("app.md", "/r/app"), file("notes.md", "")]);
   assert.deepEqual(knownProjects({ lists, spaces, projects, current: projects.w2 }), [
-    { key: "space:w2", name: "two", owner: { kind: "space", id: "w2" } },
-    { key: "project:/r/app", name: "app", owner: { kind: "project", folder: "/r/app" } },
-    { key: "space:w0", name: "Closed one", owner: { kind: "space", id: "w0" } },
-    { key: "project:/r/zed", name: "zed", owner: { kind: "project", folder: "/r/zed" } },
+    { key: "space:w2", name: "two", owner: { kind: "space", id: "w2" }, open: true },
+    { key: "project:/r/app", name: "app", owner: { kind: "project", folder: "/r/app" }, open: true },
+    { key: "space:w0", name: "Closed one", owner: { kind: "space", id: "w0" }, open: false },
+    { key: "project:/r/zed", name: "zed", owner: { kind: "project", folder: "/r/zed" }, open: false },
   ]);
 });
 
