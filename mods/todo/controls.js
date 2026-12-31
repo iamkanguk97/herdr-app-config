@@ -140,8 +140,8 @@ export class Controls {
 
   status(t, others) {
     const clash = clashOf(this.at, others);
-    const [text, color] = this.error !== null ? [this.error, t.ansi1] : clash ? [clash.text, t.blocked] : [HINT, t.dim];
-    return div().id("status").mt(-4).min_h(15).line_height(15).text_size(11).text_color(color).truncate().child(text);
+    const [text, color] = this.error !== null ? [this.error, t.ansi1] : clash ? [clash.text, t.blocked] : [HINT, t.muted];
+    return div().id("status").mt(-4).min_h(15).line_height("15px").text_size(11).text_color(color).truncate().child(text);
   }
 
   chip(t, id, label, on, click) {
@@ -153,9 +153,9 @@ export class Controls {
   }
 
   labeled(t, label, chips) {
-    return h_flex().gap(4).items_center()
-      .child(div().w(44).flex_none().text_size(11).text_color(t.muted).child(label))
-      .children(chips);
+    return h_flex().gap(4).items_start()
+      .child(h_flex().w(44).h(24).flex_none().items_center().text_size(11).text_color(t.muted).child(label))
+      .child(h_flex().flex_1().min_w(0).flex_wrap().gap(4).children(chips));
   }
 
   lengths(t) {
@@ -201,7 +201,8 @@ export class Controls {
       const { month, date: number } = partsOf(day);
       const on = day === this.at.day;
       return h_flex().id(`date-${day}`).h(24).flex_1().items_center().justify_center().rounded(6).text_size(12)
-        .text_color(!open ? t.border : on ? t.foreground : month === this.month.month ? t.muted : t.dim)
+        .text_color(!open ? t.dim : on ? t.foreground : month === this.month.month ? t.muted : t.dim)
+        .when(!open, (el) => el.opacity(0.5))
         .when(on, (el) => el.bg(t.selected))
         .when(day === now.day, (el) => el.font_semibold())
         .when(open, (el) => el.when(!on, (cell) => cell.hover((s) => s.bg(t.hover))).on_click((_e, cx) => this.pickDay(cx, day)))

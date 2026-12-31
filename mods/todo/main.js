@@ -12,6 +12,7 @@ import { isShown } from "./shown.js";
 import { localNow, dayText, dayName, rangeText, lengthText, sameAt } from "./when.js";
 import { stateOf, tailOf, timeOf, sectionsOf, groupsOf, stripOf, overlapText } from "./agenda.js";
 import { icon, digits, faded } from "./look.js";
+import { over, inkOn } from "./ink.js";
 import { dayStrip } from "./strip.js";
 import { firstFree } from "./timing.js";
 import { Controls } from "./controls.js";
@@ -88,8 +89,6 @@ export default class Todo extends View {
     this.rowsAt = ScrollHandle.new();
     this.drawnCard = null;
     this.cardAt = -1;
-    // Which card was last scrolled to, and how many of its parts were open then.
-    this.revealed = { id: null, size: 0 };
     // The row whose text took the first of two presses.
     this.pressed = null;
     this.fieldWidth = null;
@@ -285,7 +284,6 @@ export default class Todo extends View {
     }
     // Its row is in another tab or space now, or gone from the file; then the save finds no line to change.
     if (this.editing && !this.model().rows.open.some((row) => rowId(row) === this.editing.id)) this.saveEdit(cx);
-    this.revealCard();
   }
 
   // One redraw as each minute begins, while someone can see it.
@@ -320,15 +318,6 @@ export default class Todo extends View {
   // Fields still drawn cannot be freed at once; reconcile() frees them after the next render.
   free(...inputs) {
     this.spent.push(...inputs.map((input) => ({ input, since: this.renders })));
-  }
-
-  // A card near the bottom would open with its buttons out of sight, and it grows when the controls or the month open.
-  revealCard() {
-    const { editing, revealed } = this;
-    const size = editing ? 1 + Number(editing.controls !== null) + Number(Boolean(editing.controls?.month)) : 0;
-    const before = revealed.id === editing?.id ? revealed.size : 0;
-    this.revealed = { id: editing?.id ?? null, size };
-    if (size > before) this.rowsAt.scroll_to_item(this.cardAt);
   }
 
   letGo(cx) {
@@ -670,7 +659,7 @@ export default class Todo extends View {
       .child(div().min_w(0).truncate().child(label))
       .when(count !== null, (el) => el.child(div().flex_none().text_color(t.muted).child(String(count))));
     const project = m.currentKey !== null ? tab("tab-project", m.tab === "project", m.current.name, m.own.open.length, "project")
-      : m.current?.kind === "pending" ? tab("tab-project", true, "…", null, null)
+      : m.current?.kind === "pending" ? tab("tab-project", m.tab === "project", "…", null, null)
       : m.current?.kind === "remote" ? tab("tab-project", false, "Other computer", null, null).tooltip("To-dos are kept for projects on this computer")
       : tab("tab-project", false, "No space", null, null);
     return h_flex().mx(12).mb(10).p(2).gap(2).flex_none().items_center().rounded(8).bg(t.background)
@@ -706,7 +695,7 @@ export default class Todo extends View {
       }))
       .child(Popup.new("names-popup", box).w_full().when(names !== null, (el) => el.content(this.nameList(t, m, names))))
       .when(this.controls !== null, (el) => el.child(this.addControls(t, m)))
-      .child(v_flex().mt(6).px(2).pb(this.controls ? 8 : 0).min_h(this.controls ? 0 : 28).gap(4).text_size(11).text_color(t.dim)
+      .child(v_flex().mt(6).px(2).pb(this.controls ? 8 : 0).min_h(this.controls ? 0 : 32).gap(4).text_size(11).text_color(t.muted)
         .when(at !== null && this.controls === null, (el) => el.child(this.chip(t, m, at)))
         .when(this.note !== null, (el) => el.child(div().id("note").text_color(t.muted).child(this.note)))
         .when(this.note === null && at === null && this.input.value() === "" && !this.isEmpty(m), (el) => el.child(this.hint(t, m))));
@@ -736,7 +725,7 @@ export default class Todo extends View {
   }
 
   chip(t, m, at) {
-    return h_flex().h(28).gap(6).items_center()
+    return h_flex().h(24).gap(6).items_center()
       .child(h_flex().id("chip").h(24).min_w(0).pl(8).pr(4).gap(6).items_center().rounded(6).bg(t.raised).text_size(12).text_color(t.foreground)
         .child(icon("clock").size(13).flex_none().text_color(t.accent))
         .child(div().flex_none().child(dayName(at.day, m.now.day)))
@@ -757,7 +746,7 @@ export default class Todo extends View {
       .child(project.open ? this.dot(m.colors[project.key] ?? t.dim, 8) : div().size(8).flex_none().rounded(4).border(1.5).border_color(t.dim))
       .child(div().flex_1().min_w(0).truncate().child(project.name))
       .when(project.key === m.currentKey || !project.open, (el) => el
-        .child(div().flex_none().text_size(11).text_color(t.dim).child(project.key === m.currentKey ? "current" : "closed")));
+        .child(div().flex_none().text_size(11).text_color(t.muted).child(project.key === m.currentKey ? "current" : "closed")));
     const none = typed === "" ? "Type a letter of the project's name" : `No project matches #${typed} · it stays as text`;
     return v_flex().id("names").mt(4).p(4).rounded(8).border(1).border_color(t.border).bg(t.raised).shadow_lg().text_size(13).text_color(t.foreground)
       .when(this.fieldWidth !== null, (el) => el.w(this.fieldWidth))
@@ -769,7 +758,7 @@ export default class Todo extends View {
       .child(found.length === 0
         ? h_flex().id("no-name").h(NAME_H).px(8).items_center().text_size(12).text_color(t.muted).child(div().min_w(0).truncate().child(none))
         : v_flex().id("name-list").track_scroll(this.namesAt).when(found.length > NAMES_SHOWN, (el) => el.h(NAMES_SHOWN * NAME_H).overflow_y_scrollbar()).children(found.map(row)))
-      .child(h_flex().h(24).mt(4).px(8).pt(2).flex_none().items_center().border_t(1).border_color(t.border).text_size(11).text_color(t.dim).child("↑ ↓ move · Enter pick · Esc close"));
+      .child(h_flex().h(24).mt(4).px(8).pt(2).flex_none().items_center().border_t(1).border_color(t.border).text_size(11).text_color(t.muted).child("↑ ↓ move · Enter pick · Esc close"));
   }
 
   hint(t, m) {
@@ -842,7 +831,7 @@ export default class Todo extends View {
   empty(t, m) {
     return v_flex().id("empty").mx(14).gap(6).flex_none()
       .child(div().font_semibold().child(m.tab === "project" ? `Nothing to do in ${m.current.name}` : "Nothing to do"))
-      .child(div().text_size(12).line_height(18).text_color(t.muted).child("Type a to-do and press Enter. End it with @9-13 to plan when you will do it."));
+      .child(div().text_size(12).line_height("18px").text_color(t.muted).child("Type a to-do and press Enter. End it with @9-13 to plan when you will do it."));
   }
 
   todayHead(t, m) {
@@ -904,7 +893,7 @@ export default class Todo extends View {
   }
 
   // After the text: what the row says about its time, its project's name, then room for the cross so nothing moves when it shows.
-  tail(t, row, id, { note = "", tone = t.dim, name = "", clock = null } = {}) {
+  tail(t, row, id, { note = "", tone = t.muted, name = "", clock = null } = {}) {
     const cross = () => h_flex().id(id).size_full().items_center().justify_center().rounded(4).text_color(t.muted)
       .hover((s) => s.bg(t.raised))
       .on_click((_e, cx) => this.saveRow(cx, row, (file) => removeItem(file, refOf(row))))
@@ -930,13 +919,14 @@ export default class Todo extends View {
       return this.drawnCard;
     }
     const state = row.at && stateOf(row.at, m.now);
-    const tone = state === "late" ? t.blocked : state === "now" ? t.accent : null;
+    const tint = faded(t.accent, TINT);
+    const tone = state === "late" ? t.blocked : state === "now" ? inkOn(t.accent, over(tint, t.chrome), t.foreground) : null;
     const passed = state === "late" && row.at.day < m.now.day;
     const tip = [...(passed ? [`${dayText(row.at.day)} ${rangeText(row.at)}`] : []), ...(row.text !== "" ? [row.text] : [])].join(" · ");
     const inAll = m.tab === "all";
     const now = state === "now";
     return this.row(t, row, `item-${i}`, tip)
-      .when(now, (el) => el.bg(faded(t.accent, TINT)))
+      .when(now, (el) => el.bg(tint))
       .child(this.mark(`tick-${i}`, "circle", m.colors[row.key] ?? t.dim, (cx) => this.tick(cx, row)))
       .when(row.at !== null, (el) => el.child(digits(div()).id(`time-${i}`).w(86).flex_none().text_size(12).text_color(tone ?? t.muted)
         .on_mouse_down("left", (e, cx) => {
@@ -952,7 +942,7 @@ export default class Todo extends View {
         .child(row.text))
       .children(this.tail(t, row, `del-${i}`, {
         note: row.at && !(inAll && state === "later") ? tailOf(row.at, m.now) : "",
-        tone: tone ?? t.dim,
+        tone: tone ?? t.muted,
         name: inAll && row.at ? row.name : "",
         clock: row.at ? null : { id: `clock-${i}`, press: (cx) => this.startEdit(cx, row, true) },
       }));
@@ -968,6 +958,8 @@ export default class Todo extends View {
         this.cancelEdit(cx);
       })
       .on_mouse_down_out((_e, cx) => this.saveEdit(cx))
+      // Only once it is laid out: near the bottom it would open, or grow, with its buttons out of sight.
+      .on_size_change(() => this.rowsAt.scroll_to_item(this.cardAt))
       .child(h_flex().gap(6).items_center()
         .child(h_flex().size(24).flex_none().items_center().justify_center().child(icon("circle").size(16).text_color(m.colors[row.key] ?? t.dim)))
         .child(Input.new(input).flex_1().min_w(0).h(28).px(8).rounded(6).border(1).border_color(t.input).bg(t.chrome)))

@@ -23,7 +23,7 @@ export function bar(range, { from, to }, top, color, thick = false) {
 // The first and the last label stay inside the strip; the others are centered on their minute.
 export function labels(t, range, ticks, top) {
   return ticks.map((minute) => {
-    const label = digits(div()).absolute().top(top).text_size(11).text_color(t.dim).child(String(minute / 60));
+    const label = digits(div()).absolute().top(top).text_size(11).text_color(t.muted).child(String(minute / 60));
     if (minute === range.from) return label.left(0);
     if (minute === range.to) return label.right(0);
     return label.left(leftOf(minute, range)).w(LABEL_W).ml(-LABEL_W / 2).text_center();

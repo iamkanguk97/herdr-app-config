@@ -247,6 +247,7 @@ herdr-app check mods/todo
 | `mods/todo/lists.js` | 목록 파일들을 패널에 보일 줄로 바꿉니다 |
 | `mods/todo/store.js` | 읽은 내용이 그대로일 때만 파일을 씁니다 |
 | `mods/todo/strip.js`, `controls.js`, `look.js` | 하루 띠와 시각 조절을 그립니다 |
+| `mods/todo/ink.js` | 바탕색 위에서 읽히는 글자색을 고릅니다 |
 | `mods/todo/main.js` | 위의 것들을 Herdr에 연결하고 패널을 그립니다 |
 
 - 움직임은 Herdr의 native 모션(`transition`, `loop`, `spin`)이 맡습니다. mod는 입자가 바뀔 때만, 약 1.5초마다 다시 그립니다.

@@ -247,6 +247,7 @@ herdr-app check mods/todo
 | `mods/todo/lists.js` | turns the list files into the rows the panel shows |
 | `mods/todo/store.js` | writes a file only against the text that was read |
 | `mods/todo/strip.js`, `controls.js`, `look.js` | draw the day's strip and the time controls |
+| `mods/todo/ink.js` | picks a text color that can be read on its background |
 | `mods/todo/main.js` | connects these to Herdr and draws the panel |
 
 - Herdr's native motion (`transition`, `loop`, `spin`) moves the particles. The mod renders only when particles change, about every 1.5 seconds.

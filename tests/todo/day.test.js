@@ -228,3 +228,18 @@ test("under herdr-app check no clock runs", async () => {
   await m.advance(120_000);
   assert.equal(m.view.renders, drawn);
 });
+
+test("lengths, hours and the example are written in muted: dim is under 4.5:1 on the panel in the seasonal themes", async () => {
+  const m = await start({ files: BOARD() });
+  const toneOf = (text) => within(m.tree(), (el) => el.kids.length === 1 && el.kids[0] === text).map((el) => styleOf(el, "text_color"));
+  assert.deepEqual([...new Set([...toneOf("1h"), ...toneOf("30m"), ...toneOf("12"), ...toneOf("21")])], ["<muted>"]);
+  assert.equal(within(m.find("hint"), (el) => styleOf(el, "text_color") === "<dim>").length, 0);
+});
+
+test("in a light theme the row in progress has its time in the text color, where the accent would be too faint", async () => {
+  host.theme = { accent: "#bf397c", chrome: "#ecedec", foreground: "#17191c" };
+  const m = await start({ files: BOARD() });
+  assert.equal(colorOf(m, "time-1"), "#17191c");
+  assert.equal(styleOf(m.find("item-1"), "bg"), "#bf397c24");
+  assert.equal(styleOf(within(m.find("item-1"), (el) => el.kids[0] === "58m left")[0], "text_color"), "#17191c");
+});

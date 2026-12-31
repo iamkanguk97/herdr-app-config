@@ -73,7 +73,7 @@ test("the clock icon opens the controls at the first free hour, and closing them
   assert.deepEqual(values(m), ["17:00", "18:00"]);
   assert.deepEqual([read(m, "length"), m.find("chip")], ["1h", null]);
   assert.deepEqual(lit(m, "day-today", "day-tomorrow", "day-pick", "length-30", "length-60", "length-90", "length-120"), ["day-today", "length-60"]);
-  assert.deepEqual(status(m), ["Drag the ends of the bar, or press ↑ ↓ in a field", "<dim>"]);
+  assert.deepEqual(status(m), ["Drag the ends of the bar, or press ↑ ↓ in a field", "<muted>"]);
   await open(m);
   assert.equal(m.find("controls"), null);
   assert.equal(read(m, "chip"), "Today 17:00–18:00 1h");
@@ -579,28 +579,29 @@ test("the second press of a double press opens no other row's time", async () =>
   assert.equal(fieldIn(m, "edit").value(), "install");
 });
 
-test("a card is brought into view when it opens and each time it grows", async () => {
+test("a card is brought into view each time it is laid out at another size", async () => {
   const m = await start({ files: BOARD("- [ ] install") });
   const place = () => m.find("rows").kids.findIndex((kid) => kid.calls.some(([name, value]) => name === "id" && value === "edit"));
   await twice(m, "text-4");
-  await m.advance(0);
+  await m.fire("edit", "on_size_change", { width: 356, height: 90 });
   assert.deepEqual(host.scrolled, [place()]);
-  await m.fire("set-time", "on_click");
-  await m.advance(0);
-  await m.fire("day-pick", "on_click");
-  await m.advance(0);
-  assert.deepEqual(host.scrolled, [place(), place(), place()]);
-  await key(m, "up", "start");
-  await m.fire("day-pick", "on_click");
-  await m.advance(0);
-  assert.equal(host.scrolled.length, 3);
+  await key(m, "escape", "edit");
+  await card(m, 1);
+  await m.fire("edit", "on_size_change", { width: 356, height: 300 });
+  assert.equal(host.scrolled.at(-1), place());
+  assert.equal(host.scrolled.length, 2);
 });
 
-test("going from one card straight to another brings the second into view", async () => {
+test("text lines give their height in px, since a bare number is a multiple of the text's size", async () => {
+  const m = await start({ files: { "other.md": projectFile(OTHER, "- [ ] a") } });
+  await open(m);
+  const heights = within(m.tree(), (el) => el.calls.some(([name]) => name === "line_height")).map((el) => styleOf(el, "line_height"));
+  assert.deepEqual(heights, ["15px", "18px"]);
+});
+
+test("the chips of a line wrap when the panel is too narrow for them", async () => {
   const m = await start({ files: BOARD() });
-  await card(m, 0);
-  handler(m, "edit", "on_mouse_down_out")({}, m.cx);
-  handler(m, "time-1", "on_mouse_down")({ click_count: 1 }, m.cx);
-  await m.advance(0);
-  assert.equal(host.scrolled.length, 2);
+  await open(m);
+  const holder = within(m.find("controls"), (el) => el.kids.some((kid) => kid?.calls?.some(([name, value]) => name === "id" && value === "day-pick")))[0];
+  assert.equal(holder.calls.some(([name]) => name === "flex_wrap"), true);
 });

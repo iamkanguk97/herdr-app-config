@@ -742,3 +742,11 @@ test("a second press on a row whose first press was on no text opens nothing", a
   await m.fire("text-1", "on_mouse_down", "left", { click_count: 2 });
   assert.equal(m.find("edit"), null);
 });
+
+test("while git has not answered, only the chosen tab is lit", async () => {
+  const m = await start({ files: TWO_FILES(), git: { [APP]: "stuck" } });
+  assert.equal(styleOf(m.find("tab-project"), "bg"), "<selected>");
+  await m.fire("tab-all", "on_click");
+  assert.equal(styleOf(m.find("tab-all"), "bg"), "<selected>");
+  assert.equal(styleOf(m.find("tab-project"), "bg"), "<background>");
+});
