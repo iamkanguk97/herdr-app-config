@@ -8,7 +8,7 @@ export function element(kind, src) {
       if (key in target) return target[key];
       if (key === "when") return (cond, branch) => (cond ? branch(proxy) : proxy);
       return (...args) => {
-        if (key === "child") target.kids.push(args[0]);
+        if (key === "child" || key === "content") target.kids.push(args[0]);
         else if (key === "children") target.kids.push(...args[0]);
         else target.calls.push([key, ...args]);
         return proxy;

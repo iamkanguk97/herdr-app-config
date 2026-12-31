@@ -2,12 +2,13 @@
 
 [English](README.en.md)
 
-[Herdr](https://herdr.dev) 앱을 제 취향대로 꾸미는 설정입니다. 지금은 네 가지 기능이 들어 있습니다.
+[Herdr](https://herdr.dev) 앱을 제 취향대로 꾸미는 설정입니다. 지금은 다섯 가지 기능이 들어 있습니다.
 
 - **계절**: 계절에 따라 창의 색이 바뀌고 벚꽃잎, 반딧불이, 단풍잎, 눈이 창 위에 떠다닙니다.
 - **Space 그룹**: 사이드바의 space를 이름과 색이 있는 그룹으로 묶습니다.
 - **알림 카드**: 에이전트가 끝나거나 답을 기다리면 Herdr 창 오른쪽 위에 카드를 띄웁니다.
 - **Mac 알림**: 다른 앱을 쓰는 동안 에이전트가 끝나거나 답을 기다리면 macOS 알림을 보냅니다.
+- **할 일**: 창 오른쪽 패널에 프로젝트마다 할 일 목록을 둡니다.
 
 > 아직 만드는 중입니다. 창 배치, 패널, 키는 앞으로 추가합니다. 지금 들어 있는 `seasons-lab`은 이 기능들을 써 보기 위한 임시 레이아웃이고, 계절 테마의 색은 초안입니다.
 
@@ -82,6 +83,78 @@ Herdr가 맨 앞의 창이 아닐 때 에이전트가 끝나거나 답을 기다
 - 알림을 누르면 Herdr가 앞으로 나옵니다.
 - macOS는 알림을 보낸 앱의 이름과 로고를 보여 줍니다. 그래서 이 mod는 Herdr의 이름과 로고를 쓰는 작은 알림용 앱을 Herdr 홈의 `data/away-alert/`에 만듭니다. macOS에 들어 있는 명령만 쓰고 로고는 설치된 Herdr 앱에서 복사합니다. Herdr가 공식으로 제공하는 앱은 아닙니다.
 - 끄려면 시스템 설정 > 알림에서 Herdr의 알림을 끕니다.
+
+## 할 일
+
+`seasons-lab` 레이아웃에서는 탭 줄 오른쪽 끝에 `Todo` 버튼이 있습니다. 누르면 창 오른쪽에 할 일 패널이 열리고, 다시 누르면 닫힙니다. 패널이 열리면 바로 쓸 수 있게 입력 칸이 키보드를 받습니다. Esc를 누르면 키보드가 터미널로 돌아갑니다.
+
+- **프로젝트마다 목록 하나**: 패널은 지금 보는 space의 프로젝트 목록을 보여 줍니다. 프로젝트는 그 space의 터미널이 들어 있는 git 저장소입니다. worktree에서 연 space는 원래 저장소와 같은 목록을 씁니다. 터미널이 어느 저장소에도 없는 space는 그 space만의 목록을 씁니다.
+- **적기**: 입력 칸에 쓰고 Enter를 누릅니다. 맨 앞이나 맨 뒤에 `#프로젝트이름`을 붙이면 그 프로젝트의 목록에 들어갑니다.
+- **`#`으로 프로젝트 고르기**: 끝에 `#`을 치면 열려 있는 프로젝트가 아래에 나옵니다. 글자를 더 치면 그 글자가 든 이름만 남고, 닫힌 프로젝트도 나옵니다. ↑↓로 움직이고 Enter나 Tab으로 고릅니다. `fix #12`처럼 번호를 쓰려는데 목록이 뜨면 Esc로 닫고 Enter를 누릅니다.
+- **시각 정하기**: 맨 앞이나 맨 뒤에 `@9-13`처럼 시작과 끝을 붙입니다. 자세한 내용은 아래 "시각"에 있습니다.
+- **끝내기**: 줄 앞의 동그라미를 누르면 `Done`으로 내려갑니다. `Done`에서 체크를 누르면 다시 올라옵니다.
+- **고치기**: 글자를 두 번 누르거나 시각을 누르면 그 자리에 카드가 열립니다. 글과 시각을 함께 고칩니다. 글 칸에서 Enter를 누르거나 카드 밖을 누르면 저장하고, Esc를 누르면 취소합니다. 글을 다 지우고 저장하면 원래 글이 남습니다.
+- **지우기**: 줄에 마우스를 올리면 오른쪽에 ×가 나옵니다. 누르면 바로 지웁니다.
+- **All**: 모든 목록의 할 일을 한 번에 보여 줍니다. 시각이 있는 할 일은 프로젝트를 섞어 시간순으로 놓고 줄 오른쪽에 프로젝트 이름을 붙입니다. 시각이 없는 할 일은 프로젝트별로 묶습니다. 여기서 적은 할 일도 지금 보는 space의 프로젝트에 들어갑니다.
+- **Done**: 가장 최근에 끝낸 5개가 보입니다. `Show 10 more`를 누르면 10개씩 더 나옵니다. `Clear`를 누르면 `Clear 12?`로 바뀌고, 3초 안에 한 번 더 눌러야 끝낸 할 일을 지웁니다. `All`에서 누르면 모든 목록에서 지웁니다.
+- **동그라미 색**: 사이드바에서 그 프로젝트를 쓰는 space의 색입니다. 그런 space가 열려 있지 않으면 회색입니다.
+
+### 시각
+
+할 일마다 몇 시부터 몇 시까지 할지 정할 수 있습니다. 24시간제로 씁니다.
+
+| 쓴 것 | 뜻 |
+|---|---|
+| `@9-13` | 오늘 09:00–13:00 |
+| `@9:30-11` | 오늘 09:30–11:00 |
+| `@22-1:30` | 오늘 22:00부터 내일 01:30까지 |
+
+`@`가 없는 `15-17페이지 읽기`는 글로 둡니다. 읽은 시각은 입력 칸 아래에 나오고, 그 옆의 ×를 누르면 `@9-13`도 글로 남습니다. 글로 쓴 시각은 늘 오늘입니다. 다른 날로 정하려면 입력 칸 오른쪽의 시계 아이콘을 누릅니다. 여기서 시작과 끝, 길이, 날을 고릅니다. 시각 칸에서 ↑↓를 누르거나 띠의 양 끝을 끌면 15분씩 움직입니다.
+
+패널은 할 일을 네 구역으로 나눕니다.
+
+- **Today**: 오늘 할 일과, 앞선 날에 시작해 아직 안 끝낸 할 일입니다. 위의 띠에 하루가 한눈에 보입니다. 시각이 겹치면 겹친 곳을 굵게 그리고 아래에 `2 to-dos overlap 16:30–17:00`처럼 적습니다. 겹쳐도 막지 않습니다.
+- **Upcoming**: 내일부터의 할 일을 날짜별로 모읍니다. 그날이 되면 `Today`로 옮겨 보입니다.
+- **Anytime**: 시각이 없는 할 일입니다.
+- **Done**: 끝낸 할 일입니다.
+
+시작 시각이 되면 줄에 색이 깔리고 남은 시간(`58m left`)이 나옵니다. 끝 시각이 지나도 안 끝냈으면 `late`가 붙습니다. 바뀌는 것은 화면뿐이고 알림은 보내지 않습니다.
+
+### 키
+
+정해 둔 키는 없습니다. 쓰려면 `keys.json`의 `layout:seasons-lab`에 한 줄을 적습니다. 탭 줄을 숨긴 동안에는 이 키가 듣지 않습니다.
+
+```json
+"layout:seasons-lab": {
+  "cmd-shift-t": "todo-button.toggle"
+}
+```
+
+### 목록 파일
+
+목록은 `~/.local/share/herdr-todo/`에 프로젝트마다 Markdown 파일 하나로 있습니다. 파일 이름은 프로젝트 이름입니다.
+
+```markdown
+# herdr-app-config
+<!-- project: /Users/me/dev/herdr-app-config -->
+
+- [ ] README에 할 일 패널 설명 쓰기
+- [ ] 릴리스 노트 쓰기 <!-- at: 2026-12-31 22:00-01:30 -->
+- [x] 패널 너비 정하기 <!-- done: 2026-12-30T11:02:00+09:00 -->
+```
+
+- 둘째 줄이 목록의 주인을 정합니다. 저장소의 목록이면 `project: 폴더`, space만의 목록이면 `space: id`입니다. 파일 이름은 바꿔도 됩니다.
+- 시각은 줄 끝의 `at`에 적습니다. 날짜는 시작하는 날이고, 끝이 시작보다 이르면 다음 날입니다. 시와 분은 두 자리로 씁니다. 형식이 다르면 패널은 시각이 없는 할 일로 보고 `at`을 글의 일부로 보여 줍니다.
+- 다른 편집기에서 파일을 고쳐도 됩니다. 패널은 이 폴더를 지켜보다가 바뀐 파일을 다시 읽습니다.
+- 패널은 할 일 줄만 고칩니다. 그 밖의 줄은 그대로 둡니다. 할 일 아래에 들여 쓴 줄은 그 할 일에 딸린 것으로 보고, 할 일을 지울 때 함께 지웁니다.
+- 패널은 읽은 내용이 그대로일 때만 파일을 씁니다. 그 사이에 파일이 바뀌었으면 다시 읽고 같은 변경을 다시 합니다. 세 번 해도 안 되면 알림을 띄우고 파일은 그대로 둡니다.
+
+### 한계
+
+- 이 컴퓨터의 space만 다룹니다. 다른 컴퓨터의 space를 보는 동안에는 프로젝트 탭 자리에 `Other computer`가 나오고 `All`만 보입니다. 이때 할 일을 적으려면 `#프로젝트이름`을 붙입니다.
+- 지운 할 일과 `Clear`로 지운 할 일은 되돌릴 수 없습니다.
+- 프로젝트는 space의 터미널이 지금 있는 폴더로 정합니다. 탭 순서대로 보아 처음 나오는 저장소가 그 space의 프로젝트입니다.
+- 읽지 못하는 파일이 폴더에 있으면 패널에 오류로 나옵니다. 1MiB보다 큰 파일이 그렇습니다. 그 파일을 고치거나 치울 때까지 패널은 새 목록 파일을 만들지 않습니다. 이미 있는 목록에는 적을 수 있습니다.
 
 ## 설치
 
@@ -169,6 +242,7 @@ curl -fsSL https://raw.githubusercontent.com/iamkanguk97/herdr-app-config/main/u
 - Herdr가 저장해 둔 상태: `layouts/.state/`의 레이아웃 상태, `shared.json`의 `seasons.current`와 `seasons.applied`
 - 알림 카드: `shared.json`의 `agent-cards.cards`(떠 있던 카드)
 - Space 그룹: `shared.json`의 `space-groups.groups`(그룹), `space-groups.folder`(기본 폴더), `space-groups.aside`(치워 둔 space), `data/space-groups/`(접어 둔 그룹, 끝난 것을 본 시각, space를 만든 시각)
+- 할 일: `~/.local/share/herdr-todo/`의 목록 파일, `shared.json`의 `todo.opened`(버튼으로 패널을 연 시각), `data/todo/`(고른 탭, `Upcoming`과 `Done`을 접었는지)
 
 ## 개발
 
@@ -178,6 +252,8 @@ herdr-app check mods/seasons
 herdr-app check mods/space-groups
 herdr-app check mods/agent-cards
 herdr-app check mods/away-alert
+herdr-app check mods/todo-button
+herdr-app check mods/todo
 ./install.sh --yes             # 고친 파일을 Herdr 홈에 반영
 ```
 
@@ -202,6 +278,18 @@ herdr-app check mods/away-alert
 | `mods/away-alert/changes.js` | 어떤 에이전트가 끝났거나 답을 기다리는지 가려내고 알림의 글을 만듭니다 |
 | `mods/away-alert/notifier.sh`, `notifier.applescript` | Herdr의 이름과 로고로 알림을 띄우는 앱을 만듭니다 |
 | `mods/away-alert/main.js` | Herdr가 맨 앞에 없는지 확인하고 그 앱으로 알림을 보냅니다 |
+| `mods/todo-button/main.js`, `shown.js` | 탭 줄 오른쪽의 `Todo` 버튼을 그리고 할 일 패널을 열고 닫습니다 |
+| `mods/todo/file.js` | 목록 파일의 글을 읽고, 할 일 하나를 바꾼 새 글을 만듭니다 |
+| `mods/todo/names.js` | 파일 이름을 정하고, 쓴 글에서 `#프로젝트이름`과 `@시작-끝`을 떼어 냅니다 |
+| `mods/todo/when.js` | 날짜와 시각을 읽고 씁니다 |
+| `mods/todo/agenda.js` | 할 일을 구역으로 나누고 하루 띠에 그릴 것을 정합니다 |
+| `mods/todo/timing.js` | 시각 조절을 눌렀을 때 시각이 어떻게 바뀌는지 정합니다 |
+| `mods/todo/projects.js` | space가 어느 프로젝트의 목록을 쓰는지 정합니다 |
+| `mods/todo/lists.js` | 목록 파일들을 패널에 보일 줄로 바꿉니다 |
+| `mods/todo/store.js` | 읽은 내용이 그대로일 때만 파일을 씁니다 |
+| `mods/todo/strip.js`, `controls.js`, `look.js` | 하루 띠와 시각 조절을 그립니다 |
+| `mods/todo/ink.js` | 바탕색 위에서 읽히는 글자색을 고릅니다 |
+| `mods/todo/main.js` | 위의 것들을 Herdr에 연결하고 패널을 그립니다 |
 
 - 움직임은 Herdr의 native 모션(`transition`, `loop`, `spin`)이 맡습니다. mod는 입자가 바뀔 때만, 약 1.5초마다 다시 그립니다.
 - 현재 계절은 다른 mod가 `shared("seasons.current")`로 읽을 수 있습니다.
@@ -211,6 +299,7 @@ herdr-app check mods/away-alert
 - 코드는 Herdr가 제공하는 문서(`AGENTS.md`, `herdr.d.ts`, `gpui-kit.d.ts`)를 보고 새로 썼습니다.
 - 창 전체 위에 효과를 띄우는 아이디어는 [speardragon/herdr-app-config](https://github.com/speardragon/herdr-app-config)에서 얻었습니다. 크기가 0인 floating block에서 입자를 넘치게 그리고, `window.json`에서 창 크기를 읽는 방법입니다.
 - Space 그룹은 Chrome의 탭 그룹에서 아이디어를 얻었습니다. 목록의 모양과 동작은 Herdr의 기본 Spaces 목록을 따랐습니다. 동작을 확인하려고 기본 mod의 코드 일부를 읽었지만 복사하지는 않았습니다.
+- 할 일 패널에 넣을 기능은 [herunan/herdr-over9k](https://github.com/herunan/herdr-over9k)(MIT)의 `over9k-todo`를 보고 골랐습니다. 설계하면서 그 저장소의 `README.md`, `over9k-todo/RECIPE.md`, `LICENSE`, `preview.png`, `todo-core.js`, `todo-hook.sh`를 읽었습니다. 패널 코드인 `main.js`와 `todo.sh`, `setup.sh`, `todo-cross.py`는 열지 않았습니다. 코드는 가져오지 않고 새로 썼습니다.
 - 입자 모양과 아이콘(SVG)은 이 저장소를 위해 직접 그렸습니다.
 
 ## 라이선스

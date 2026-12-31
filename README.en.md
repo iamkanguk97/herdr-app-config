@@ -2,12 +2,13 @@
 
 [한국어](README.md)
 
-My setup for the [Herdr](https://herdr.dev) app. For now it holds four things:
+My setup for the [Herdr](https://herdr.dev) app. For now it holds five things:
 
 - **Seasons**: the window's colors follow the season, and cherry petals, fireflies, maple leaves or snow drift over the window.
 - **Space groups**: the sidebar's spaces go in groups with a name and a color.
 - **Notification cards**: a card at the top right of the Herdr window tells you when an agent finishes or waits for you.
 - **Mac notifications**: macOS tells you when an agent finishes or waits for you while you are in another app.
+- **To-dos**: a panel on the right of the window keeps a to-do list for each project.
 
 > Work in progress. A window layout, panels and keys come later. `seasons-lab` is a temporary layout for trying these, and the seasonal theme colors are a first draft.
 
@@ -82,6 +83,78 @@ When an agent finishes or waits for you and Herdr is not the active window, a ma
 - Clicking a notification brings Herdr to the front.
 - macOS shows the name and logo of the app that sent a notification. So this mod makes a small notifier app with Herdr's name and logo in `data/away-alert/` of the Herdr home. It uses only commands that come with macOS and copies the logo from your installed Herdr. It is not an official Herdr app.
 - To turn it off, turn off Herdr's notifications in System Settings > Notifications.
+
+## To-dos
+
+In the `seasons-lab` layout a `Todo` button sits at the right end of the tab row. It opens a to-do panel on the right of the window, and closes it again. When the panel opens, the add field takes the keyboard so you can type at once. Esc gives the keyboard back to the terminal.
+
+- **One list per project**: the panel shows the list of the project of the space in view. The project is the git repository the space's terminals are in. A space opened in a worktree uses the same list as its main checkout. A space with no terminal in a repository has a list of its own.
+- **Add**: type in the field and press Enter. `#project-name` at the very start or the very end files the to-do under that project.
+- **Pick a project with `#`**: type `#` at the end and the open projects show under the field. More letters leave only the names that hold them, closed projects included. ↑ ↓ move, Enter or Tab picks. If the list opens while you mean a number, as in `fix #12`, close it with Esc and press Enter.
+- **Set a time**: put a start and an end at the very start or the very end, as in `@9-13`. See "Times" below.
+- **Finish**: click the circle before a row and it moves down to `Done`. Click the check in `Done` and it moves back up.
+- **Edit**: press twice on the text, or once on the time, and a card opens in the row's place with both. Enter in the text field, or a press outside the card, saves. Esc cancels. Saving an emptied text keeps the old one.
+- **Remove**: hover a row and × shows at its right. A click removes the to-do at once.
+- **All**: shows the to-dos of every list. Those with a time are mixed in the order of the day, with the project's name at the right of each row. Those without one are grouped by project. A to-do added here still goes to the project of the space in view.
+- **Done**: shows the five finished most recently. `Show 10 more` adds ten at a time. `Clear` turns into `Clear 12?`, and removes the finished to-dos only when clicked again within 3 seconds. In `All` it removes them from every list.
+- **Circle color**: the color the sidebar gives the space that uses the project. With no such space open, the circle is gray.
+
+### Times
+
+A to-do can say from when to when you will do it, on the 24-hour clock.
+
+| Typed | Means |
+|---|---|
+| `@9-13` | today 09:00–13:00 |
+| `@9:30-11` | today 09:30–11:00 |
+| `@22-1:30` | today 22:00 to tomorrow 01:30 |
+
+Without the `@`, as in `read pages 15-17`, the numbers stay text. The time that was read shows under the field, and its × leaves `@9-13` as text too. A typed time is always today. For another day, press the clock icon at the right of the field. It opens the start and end, a length and the day. ↑ ↓ in a time field, or dragging an end of the bar, moves by 15 minutes.
+
+The panel has four sections.
+
+- **Today**: today's to-dos, and those that started on an earlier day and are not finished. The strip above them shows the day. Where times overlap the strip is thicker, and a line under it says so: `2 to-dos overlap 16:30–17:00`. Overlaps are allowed.
+- **Upcoming**: to-dos from tomorrow on, by day. They show in `Today` once their day comes.
+- **Anytime**: to-dos without a time.
+- **Done**: finished to-dos.
+
+From its start a row is tinted and shows the time left, `58m left`. Past its end and not finished, it says `late`. Only the display changes, and no notification is sent.
+
+### Key
+
+No key is set. To use one, add a line under `layout:seasons-lab` in `keys.json`. While the tab row is hidden, the key does nothing.
+
+```json
+"layout:seasons-lab": {
+  "cmd-shift-t": "todo-button.toggle"
+}
+```
+
+### List files
+
+The lists are Markdown files in `~/.local/share/herdr-todo/`, one per project, named after the project.
+
+```markdown
+# herdr-app-config
+<!-- project: /Users/me/dev/herdr-app-config -->
+
+- [ ] Describe the to-do panel in the README
+- [ ] Write the release notes <!-- at: 2026-12-31 22:00-01:30 -->
+- [x] Settle the panel's width <!-- done: 2026-12-30T11:02:00+09:00 -->
+```
+
+- The second line says whose list it is: `project: folder` for a repository, `space: id` for a space's own list. You can rename the file.
+- A time stands in `at` at the end of the line. The date is the day it starts, and an end earlier than the start is on the next day. Hours and minutes have two digits. In any other form the panel takes the to-do as one without a time and shows the `at` as part of its text.
+- You can edit a file in any editor. The panel watches the folder and reads a changed file again.
+- The panel changes to-do lines only and leaves every other line alone. Indented lines under a to-do belong to it, and are removed with it.
+- The panel writes a file only while it still holds the text the panel read. If the file changed in between, the panel reads it again and makes the same change again. After three tries it posts a notification and leaves the file as it is.
+
+### Limits
+
+- Only spaces on this computer are handled. While a space on another computer is in view, `Other computer` stands in the project tab's place and only `All` is shown. To add a to-do then, name a project with `#project-name`.
+- A removed to-do, and the to-dos removed by `Clear`, cannot be brought back.
+- A space's project comes from the folders its terminals are in now: the first repository found, in tab order.
+- A file the panel cannot read, such as one larger than 1 MiB, shows as an error in the panel. Until it is fixed or moved away, the panel makes no new list file. Lists that already exist still take to-dos.
 
 ## Install
 
@@ -169,6 +242,7 @@ It removes only the files listed in `.herdr-app-config.files` and the notifier a
 - what Herdr saved: the layout's state in `layouts/.state/`, and `seasons.current` and `seasons.applied` in `shared.json`
 - notification cards: `agent-cards.cards` (the cards that were showing) in `shared.json`
 - space groups: `space-groups.groups` (the groups), `space-groups.folder` (the default folder) and `space-groups.aside` (the spaces set aside) in `shared.json`, and `data/space-groups/` (which groups are folded, when you saw that an agent finished, and when each space was made)
+- to-dos: the list files in `~/.local/share/herdr-todo/`, `todo.opened` in `shared.json` (when the button last opened the panel), and `data/todo/` (the tab you chose, and whether `Upcoming` and `Done` are folded)
 
 ## Development
 
@@ -178,6 +252,8 @@ herdr-app check mods/seasons
 herdr-app check mods/space-groups
 herdr-app check mods/agent-cards
 herdr-app check mods/away-alert
+herdr-app check mods/todo-button
+herdr-app check mods/todo
 ./install.sh --yes             # copy your edits into the Herdr home
 ```
 
@@ -202,6 +278,18 @@ herdr-app check mods/away-alert
 | `mods/away-alert/changes.js` | picks out the agents that finished or wait for you and writes the notification |
 | `mods/away-alert/notifier.sh`, `notifier.applescript` | make the app that notifies under Herdr's name and logo |
 | `mods/away-alert/main.js` | checks that Herdr is not in front and sends the notification with that app |
+| `mods/todo-button/main.js`, `shown.js` | draws the `Todo` button at the right of the tab row, and opens and closes the to-do panel |
+| `mods/todo/file.js` | reads a list file's text and makes the new text for one changed to-do |
+| `mods/todo/names.js` | names the files, and takes `#project-name` and `@start-end` off what was typed |
+| `mods/todo/when.js` | reads and writes days and times |
+| `mods/todo/agenda.js` | sorts to-dos into sections and decides what the day's strip shows |
+| `mods/todo/timing.js` | decides how the time controls change a time |
+| `mods/todo/projects.js` | decides which project's list a space uses |
+| `mods/todo/lists.js` | turns the list files into the rows the panel shows |
+| `mods/todo/store.js` | writes a file only against the text that was read |
+| `mods/todo/strip.js`, `controls.js`, `look.js` | draw the day's strip and the time controls |
+| `mods/todo/ink.js` | picks a text color that can be read on its background |
+| `mods/todo/main.js` | connects these to Herdr and draws the panel |
 
 - Herdr's native motion (`transition`, `loop`, `spin`) moves the particles. The mod renders only when particles change, about every 1.5 seconds.
 - Other mods can read the current season with `shared("seasons.current")`.
@@ -211,6 +299,7 @@ herdr-app check mods/away-alert
 - The code was written from the documentation Herdr provides (`AGENTS.md`, `herdr.d.ts`, `gpui-kit.d.ts`).
 - The idea of drawing effects over the whole window comes from [speardragon/herdr-app-config](https://github.com/speardragon/herdr-app-config): a floating block of no size whose particles overflow it, and the window size read from `window.json`.
 - Space groups take their idea from Chrome's tab groups. The list looks and behaves like Herdr's own Spaces list; parts of that mod's code were read to check how it behaves, and none was copied.
+- The to-do panel's features were chosen after looking at `over9k-todo` in [herunan/herdr-over9k](https://github.com/herunan/herdr-over9k) (MIT). While designing, that repository's `README.md`, `over9k-todo/RECIPE.md`, `LICENSE`, `preview.png`, `todo-core.js` and `todo-hook.sh` were read. Its panel code, `main.js`, and `todo.sh`, `setup.sh` and `todo-cross.py` were not opened. No code was taken; this one was written new.
 - The particle shapes and icons (SVG) were drawn for this repository.
 
 ## License
