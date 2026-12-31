@@ -5,7 +5,7 @@ import { host, reset, run, setShared } from "../fake/herdr.js";
 import { mount } from "../fake/todo.js";
 import { space, list } from "../space-groups/fixtures.js";
 import {
-  DIR, APP, OTHER, ok, repo, tabs, pane, projectFile, doneAt, path, fileOf, nowStamp, tree, APP_SPACE, TWO_FILES, start, words, read, styleOf, within, fieldIn, rowTexts, type, enter, handler,
+  DIR, APP, OTHER, ok, repo, tabs, pane, projectFile, doneAt, path, fileOf, nowStamp, tree, APP_SPACE, TWO_FILES, start, words, read, styleOf, within, fieldIn, rowTexts, type, enter, handler, twice,
 } from "./panel.js";
 
 beforeEach(() => {
@@ -237,7 +237,7 @@ test("a double press on an open to-do's text turns the row into a field holding 
 
 test("Enter in the edit field saves the new text", async () => {
   const m = await start({ files: TWO_FILES() });
-  await m.fire("text-0", "on_mouse_down", "left", { click_count: 2 });
+  await twice(m, "text-0");
   await enter(m, "one, changed", "edit");
   assert.equal(fileOf("app.md"), projectFile(APP, "- [ ] one, changed", "- [ ] two", doneAt("old", 9)));
   assert.equal(m.find("edit"), null);
@@ -246,7 +246,7 @@ test("Enter in the edit field saves the new text", async () => {
 
 test("Escape in the edit field leaves the old text", async () => {
   const m = await start({ files: TWO_FILES() });
-  await m.fire("text-0", "on_mouse_down", "left", { click_count: 2 });
+  await twice(m, "text-0");
   const field = await type(m, "thrown away", "edit");
   await m.fire("edit", "on_key_down", { keystroke: "escape" });
   assert.equal(m.find("edit"), null);
@@ -259,7 +259,7 @@ test("Escape in the edit field leaves the old text", async () => {
 
 test("an emptied edit field leaves the old text", async () => {
   const m = await start({ files: TWO_FILES() });
-  await m.fire("text-0", "on_mouse_down", "left", { click_count: 2 });
+  await twice(m, "text-0");
   await enter(m, "  ", "edit");
   assert.deepEqual(host.fileWrites, []);
   assert.deepEqual(rowTexts(m, "item"), ["one", "two"]);
@@ -267,7 +267,7 @@ test("an emptied edit field leaves the old text", async () => {
 
 test("a press outside the edit field saves, and the keyboard leaving it does not", async () => {
   const m = await start({ files: TWO_FILES() });
-  await m.fire("text-0", "on_mouse_down", "left", { click_count: 2 });
+  await twice(m, "text-0");
   const field = await type(m, "by a press", "edit");
   field.emit("blur", m.cx);
   await m.advance(0);
@@ -415,7 +415,7 @@ test("the panel's own change shows at once even while the folder cannot be watch
 
 test("an edit field is freed once the row is drawn without it", async () => {
   const m = await start({ files: TWO_FILES() });
-  await m.fire("text-0", "on_mouse_down", "left", { click_count: 2 });
+  await twice(m, "text-0");
   const field = fieldIn(m, "edit");
   field.set_value("changed");
   field.emit("submit", m.cx);
@@ -579,7 +579,7 @@ test("while git is asked about a new folder, the space stays on its project: an 
     git: { [APP]: repo(APP), "/elsewhere": "stuck" },
   });
   await m.fire("more", "on_click");
-  await m.fire("text-0", "on_mouse_down", "left", { click_count: 2 });
+  await twice(m, "text-0");
   await type(m, "half typed", "edit");
   host.panes = [pane("t1", "/elsewhere"), pane("t2", APP)];
   host.changed();
@@ -665,7 +665,7 @@ test("a click whose file keeps changing posts one notification and leaves the fi
 
 test("an edit whose to-do was removed outside closes without writing", async () => {
   const m = await start({ files: TWO_FILES() });
-  await m.fire("text-0", "on_mouse_down", "left", { click_count: 2 });
+  await twice(m, "text-0");
   const field = await type(m, "half typed", "edit");
   await m.advance(1000);
   host.files[path("app.md")] = projectFile(APP, "- [ ] two");
@@ -718,16 +718,27 @@ test("a click that changes nothing does not write a space's list just to bring i
   assert.match(fileOf("notes.md"), /^# Old name\n/);
 });
 
-test("a double press on another row while one is edited saves the first and opens the second", async () => {
-  const m = await start({ files: TWO_FILES() });
-  await m.fire("text-0", "on_mouse_down", "left", { click_count: 2 });
+test("a double press on a row below an open card opens that row, though the rows move up between the presses", async () => {
+  const m = await start({ files: { "app.md": projectFile(APP, "- [ ] one", "- [ ] two", "- [ ] three", "- [ ] four") } });
+  await twice(m, "text-0");
   await type(m, "one, changed", "edit");
-  // One press, as Herdr delivers it: it lands outside the first field and on the second row's text before any blur.
-  handler(m, "edit", "on_mouse_down_out")({}, m.cx);
-  handler(m, "text-1", "on_mouse_down")({ click_count: 2 }, m.cx);
+  // The first press lands outside the card and on the row before any redraw. The card closes, and the second lands lower.
+  const outside = handler(m, "edit", "on_mouse_down_out");
+  await m.fire("text-1", "on_mouse_down", "left", { click_count: 1 });
+  outside({}, m.cx);
   await m.advance(0);
   assert.match(fileOf("app.md"), /- \[ \] one, changed\n/);
+  await m.fire("text-3", "on_mouse_down", "left", { click_count: 2 });
+  await m.advance(0);
   assert.equal(fieldIn(m, "edit").value(), "two");
   assert.equal(host.typing, fieldIn(m, "edit"));
   assert.equal(host.fileWrites.length, 1);
+});
+
+test("a second press on a row whose first press was on no text opens nothing", async () => {
+  const m = await start({ files: TWO_FILES() });
+  await m.fire("text-0", "on_mouse_down", "left", { click_count: 1 });
+  await m.fire("rows", "on_mouse_down", "left", { click_count: 1 });
+  await m.fire("text-1", "on_mouse_down", "left", { click_count: 2 });
+  assert.equal(m.find("edit"), null);
 });

@@ -1,8 +1,9 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { host, reset, run } from "../fake/herdr.js";
+import { space, list } from "../space-groups/fixtures.js";
 import { dayOf } from "../../mods/todo/when.js";
-import { APP, OTHER, projectFile, path, fileOf, start, read, styleOf, within, fieldIn, rowTexts, type, enter, submit, key, handler, at, timed } from "./panel.js";
+import { APP, OTHER, repo, tabs, pane, projectFile, path, fileOf, start, read, styleOf, within, fieldIn, rowTexts, type, enter, submit, key, handler, at, timed, twice } from "./panel.js";
 
 beforeEach(() => {
   reset({});
@@ -375,7 +376,7 @@ test("a press on a row's time opens its card in the row's place, and Save writes
 
 test("two presses on the text open the same card", async () => {
   const m = await start({ files: BOARD() });
-  await m.fire("text-2", "on_mouse_down", "left", { click_count: 2 });
+  await twice(m, "text-2");
   assert.deepEqual(values(m), ["16:00", "17:00"]);
 });
 
@@ -451,7 +452,7 @@ test("an emptied text keeps the old one, and the new time is still saved", async
 
 test("the card of a to-do with no time is its text and Set a time, which opens the controls", async () => {
   const m = await start({ files: BOARD("- [ ] install") });
-  await m.fire("text-4", "on_mouse_down", "left", { click_count: 2 });
+  await twice(m, "text-4");
   assert.deepEqual([m.find("start"), m.find("save"), read(m, "set-time")], [null, null, "Set a time"]);
   await m.fire("set-time", "on_click");
   assert.deepEqual(values(m), ["17:00", "18:00"]);
@@ -518,4 +519,88 @@ test("a card's fields are freed once it is closed", async () => {
   await m.fire("cancel", "on_click");
   await m.advance(0);
   assert.deepEqual(fields.map((field) => field.released), [true, true, true]);
+});
+
+test("a value still in Start or End is taken before a length or a day is", async () => {
+  const m = await start({ files: BOARD() });
+  await open(m);
+  await type(m, "19", "start");
+  await m.fire("length-90", "on_click");
+  assert.deepEqual(values(m), ["19:00", "20:30"]);
+  await type(m, "21", "end");
+  await m.fire("day-tomorrow", "on_click");
+  await type(m, "22", "end");
+  await m.fire("day-pick", "on_click");
+  await type(m, "23", "end");
+  await m.fire(`date-${dayOf(2026, 12, 30)}`, "on_click");
+  await open(m);
+  assert.equal(read(m, "chip"), "Today 19:00–23:00 4h");
+});
+
+test("a value that is no time holds back a length and a day once", async () => {
+  const m = await start({ files: BOARD() });
+  await open(m);
+  for (const id of ["length-90", "day-tomorrow"]) {
+    await type(m, "25", "end");
+    await m.fire(id, "on_click");
+    assert.deepEqual([values(m), status(m)], [["17:00", "18:00"], ["End: type a time like 15:30", "<ansi1>"]], id);
+  }
+  await m.fire("length-90", "on_click");
+  assert.deepEqual(values(m), ["17:00", "18:30"]);
+});
+
+test("No time gives the keyboard to the add field", async () => {
+  const m = await start({ files: BOARD() });
+  await open(m);
+  fieldIn(m, "start").focus();
+  await m.fire("no-time", "on_click");
+  await m.advance(0);
+  assert.equal(host.typing, fieldIn(m, "add"));
+});
+
+test("going to another space with a card open saves what was changed in it", async () => {
+  const two = (active) => list(space("w1", { name: "app", active: active === "w1", tabs: tabs("t1") }), space("w2", { name: "other", active: active === "w2", tabs: tabs("t2") }));
+  const m = await start({ files: BOARD(), spaces: two("w1"), panes: [pane("t1", APP), pane("t2", OTHER)], git: { [APP]: repo(APP), [OTHER]: repo(OTHER) } });
+  await card(m, 2);
+  await type(m, "readme, twice", "edit");
+  await key(m, "up", "end");
+  host.spaces = two("w2");
+  host.changed();
+  await m.advance(0);
+  assert.equal(m.find("edit"), null);
+  assert.match(fileOf("app.md"), /- \[ \] readme, twice <!-- at: 2026-12-30 16:00-17:15 -->/);
+});
+
+test("the second press of a double press opens no other row's time", async () => {
+  const m = await start({ files: BOARD("- [ ] install") });
+  await m.fire("text-4", "on_mouse_down", "left", { click_count: 1 });
+  await m.fire("time-1", "on_mouse_down", "left", { click_count: 2 });
+  await m.advance(0);
+  assert.equal(fieldIn(m, "edit").value(), "install");
+});
+
+test("a card is brought into view when it opens and each time it grows", async () => {
+  const m = await start({ files: BOARD("- [ ] install") });
+  const place = () => m.find("rows").kids.findIndex((kid) => kid.calls.some(([name, value]) => name === "id" && value === "edit"));
+  await twice(m, "text-4");
+  await m.advance(0);
+  assert.deepEqual(host.scrolled, [place()]);
+  await m.fire("set-time", "on_click");
+  await m.advance(0);
+  await m.fire("day-pick", "on_click");
+  await m.advance(0);
+  assert.deepEqual(host.scrolled, [place(), place(), place()]);
+  await key(m, "up", "start");
+  await m.fire("day-pick", "on_click");
+  await m.advance(0);
+  assert.equal(host.scrolled.length, 3);
+});
+
+test("going from one card straight to another brings the second into view", async () => {
+  const m = await start({ files: BOARD() });
+  await card(m, 0);
+  handler(m, "edit", "on_mouse_down_out")({}, m.cx);
+  handler(m, "time-1", "on_mouse_down")({ click_count: 1 }, m.cx);
+  await m.advance(0);
+  assert.equal(host.scrolled.length, 2);
 });

@@ -9,7 +9,6 @@ export const STEP = 15;
 const LAST_START = DAY - STEP;
 const LONGEST = DAY - STEP;
 
-// The low end wins when the two cross.
 const between = (value, low, high) => Math.max(low, Math.min(value, high));
 
 export function firstFree(rows, now) {
@@ -57,11 +56,12 @@ export function setDay(at, day) {
   return { ...at, day };
 }
 
+// A handle stays where it is when the other end leaves it no room.
 export function dragTo(at, which, minute) {
-  const to = Math.round(minute / STEP) * STEP;
-  return which === "start"
-    ? { ...at, start: between(to, Math.max(0, at.end - LONGEST), Math.min(at.end, DAY) - STEP) }
-    : { ...at, end: between(to, Math.min(at.start + STEP, DAY), DAY) };
+  const [low, high] = which === "start"
+    ? [Math.max(0, at.end - LONGEST), Math.min(at.end, DAY) - STEP]
+    : [at.start + STEP, Math.min(at.start + LONGEST, DAY)];
+  return low > high ? at : { ...at, [which]: between(Math.round(minute / STEP) * STEP, low, high) };
 }
 
 export function clashOf(at, others) {

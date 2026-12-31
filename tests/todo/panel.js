@@ -78,3 +78,9 @@ export const handler = (m, id, name) => m.find(id).calls.find(([key]) => key ===
 // The local time a test runs at, whatever zone the computer is in.
 export const at = (month, date, hours, minutes = 0, year = 2026) => setNow(new Date(year, month - 1, date, hours, minutes).getTime());
 export const timed = (text, when) => `- [ ] ${text} <!-- at: ${when} -->`;
+
+// Two presses at one spot, as Herdr counts them.
+export async function twice(m, id) {
+  await m.fire(id, "on_mouse_down", "left", { click_count: 1 });
+  await m.fire(id, "on_mouse_down", "left", { click_count: 2 });
+}

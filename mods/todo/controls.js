@@ -81,6 +81,12 @@ export class Controls {
     this.set(which === "start" ? stepStart(this.at, by) : stepEnd(this.at, by), cx);
   }
 
+  // A press on a length or a day leaves the fields as they are being typed, so what they hold is taken first.
+  after(cx, act) {
+    if (this.settleAll(cx)) act();
+    else cx.notify();
+  }
+
   // Gives back the fields for the caller to free once they are no longer drawn.
   close() {
     this.closed = true;
@@ -155,24 +161,28 @@ export class Controls {
   lengths(t) {
     const length = this.at.end - this.at.start;
     return this.labeled(t, "Length", LENGTHS.map((minutes) =>
-      this.chip(t, `length-${minutes}`, lengthText(minutes), length === minutes, (cx) => this.set(setLength(this.at, minutes), cx))));
+      this.chip(t, `length-${minutes}`, lengthText(minutes), length === minutes, (cx) =>
+        this.after(cx, () => this.set(setLength(this.at, minutes), cx)))));
   }
 
   days(t, now) {
     const { day } = this.at;
-    const pick = (to) => (cx) => {
-      this.month = null;
-      this.set(setDay(this.at, to), cx);
-    };
     const other = day !== now.day && day !== now.day + 1;
     return this.labeled(t, "Day", [
-      this.chip(t, "day-today", "Today", day === now.day, pick(now.day)),
-      this.chip(t, "day-tomorrow", "Tomorrow", day === now.day + 1, pick(now.day + 1)),
-      this.chip(t, "day-pick", other ? dayText(day) : "Pick a day", other, (cx) => {
+      this.chip(t, "day-today", "Today", day === now.day, (cx) => this.pickDay(cx, now.day)),
+      this.chip(t, "day-tomorrow", "Tomorrow", day === now.day + 1, (cx) => this.pickDay(cx, now.day + 1)),
+      this.chip(t, "day-pick", other ? dayText(day) : "Pick a day", other, (cx) => this.after(cx, () => {
         this.month = this.month ? null : monthOf(Math.max(day, now.day));
         cx.notify();
-      }),
+      })),
     ]);
+  }
+
+  pickDay(cx, day) {
+    this.after(cx, () => {
+      this.month = null;
+      this.set(setDay(this.at, day), cx);
+    });
   }
 
   calendar(t, now) {
@@ -194,10 +204,7 @@ export class Controls {
         .text_color(!open ? t.border : on ? t.foreground : month === this.month.month ? t.muted : t.dim)
         .when(on, (el) => el.bg(t.selected))
         .when(day === now.day, (el) => el.font_semibold())
-        .when(open, (el) => el.when(!on, (cell) => cell.hover((s) => s.bg(t.hover))).on_click((_e, cx) => {
-          this.month = null;
-          this.set(setDay(this.at, day), cx);
-        }))
+        .when(open, (el) => el.when(!on, (cell) => cell.hover((s) => s.bg(t.hover))).on_click((_e, cx) => this.pickDay(cx, day)))
         .child(String(number));
     };
     return v_flex().id("month").gap(2)

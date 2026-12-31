@@ -85,6 +85,13 @@ export default class Todo extends View {
     this.lit = 0;
     this.namesShut = false;
     this.namesAt = ScrollHandle.new();
+    this.rowsAt = ScrollHandle.new();
+    this.drawnCard = null;
+    this.cardAt = -1;
+    // Which card was last scrolled to, and how many of its parts were open then.
+    this.revealed = { id: null, size: 0 };
+    // The row whose text took the first of two presses.
+    this.pressed = null;
     this.fieldWidth = null;
     this.placeholder = PLACEHOLDER;
     this.input = this.addField(PLACEHOLDER, "");
@@ -276,7 +283,9 @@ export default class Todo extends View {
       if (Date.now() <= this.focusUntil) this.input.focus();
       this.focusUntil = 0;
     }
-    if (this.editing && !this.model().rows.open.some((row) => rowId(row) === this.editing.id)) this.cancelEdit(cx);
+    // Its row is in another tab or space now, or gone from the file; then the save finds no line to change.
+    if (this.editing && !this.model().rows.open.some((row) => rowId(row) === this.editing.id)) this.saveEdit(cx);
+    this.revealCard();
   }
 
   // One redraw as each minute begins, while someone can see it.
@@ -311,6 +320,15 @@ export default class Todo extends View {
   // Fields still drawn cannot be freed at once; reconcile() frees them after the next render.
   free(...inputs) {
     this.spent.push(...inputs.map((input) => ({ input, since: this.renders })));
+  }
+
+  // A card near the bottom would open with its buttons out of sight, and it grows when the controls or the month open.
+  revealCard() {
+    const { editing, revealed } = this;
+    const size = editing ? 1 + Number(editing.controls !== null) + Number(Boolean(editing.controls?.month)) : 0;
+    const before = revealed.id === editing?.id ? revealed.size : 0;
+    this.revealed = { id: editing?.id ?? null, size };
+    if (size > before) this.rowsAt.scroll_to_item(this.cardAt);
   }
 
   letGo(cx) {
@@ -383,6 +401,7 @@ export default class Todo extends View {
     this.closeControls(cx);
     this.dropTypedTime();
     this.plan = null;
+    this.input.focus();
     cx.notify();
   }
 
@@ -775,6 +794,7 @@ export default class Todo extends View {
       ...this.lists.filter((list) => list.error !== null).map((list) => `${list.file} could not be read: ${list.error}`),
     ];
     const kids = errors.map((text, i) => div().id(`error-${i}`).px(14).py(4).flex_none().text_size(12).text_color(t.blocked).child(text));
+    this.drawnCard = null;
     let shown = 0;
     const open = (rows) => rows.map((row) => this.openRow(t, m, row, shown++));
     if (today.length > 0) kids.push(...this.todayHead(t, m), ...open(today));
@@ -800,7 +820,23 @@ export default class Todo extends View {
           .child(`Show ${MORE} more`));
       }
     }
-    return v_flex().id("rows").flex_1().min_h(0).overflow_y_scrollbar().pb(8).children(kids);
+    this.cardAt = kids.indexOf(this.drawnCard);
+    return v_flex().id("rows").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.rowsAt).pb(8)
+      .on_mouse_down("left", (e, cx) => this.pressRows(e, cx))
+      .children(kids);
+  }
+
+  // Runs after the row's own handler. The first press can close a card and move the rows, so the second one may land on
+  // another row: the row of the first is the one meant.
+  pressRows(e, cx) {
+    if (e.click_count === 1) {
+      if (this.pressed?.fresh) this.pressed.fresh = false;
+      else this.pressed = null;
+    } else if (e.click_count === 2 && this.pressed) {
+      const { row } = this.pressed;
+      this.pressed = null;
+      this.startEdit(cx, row);
+    }
   }
 
   empty(t, m) {
@@ -878,7 +914,9 @@ export default class Todo extends View {
     return [
       ...(clock ? [div().flex_none().w(20).h(20).when(over, (el) => el.child(h_flex().id(clock.id).size_full().items_center().justify_center().rounded(4)
         .text_color(t.muted).hover((s) => s.bg(t.raised)).tooltip("Set a time")
-        .on_mouse_down("left", (_e, cx) => clock.press(cx))
+        .on_mouse_down("left", (e, cx) => {
+          if (e.click_count === 1) clock.press(cx);
+        })
         .child(icon("clock").size(14))))] : []),
       ...(note !== "" ? [small(note, tone)] : []),
       ...(name !== "" ? [small(name, t.muted).ml(4).max_w(110).truncate()] : []),
@@ -887,7 +925,10 @@ export default class Todo extends View {
   }
 
   openRow(t, m, row, i) {
-    if (this.editing?.id === rowId(row)) return this.card(t, m, row);
+    if (this.editing?.id === rowId(row)) {
+      this.drawnCard = this.card(t, m, row);
+      return this.drawnCard;
+    }
     const state = row.at && stateOf(row.at, m.now);
     const tone = state === "late" ? t.blocked : state === "now" ? t.accent : null;
     const passed = state === "late" && row.at.day < m.now.day;
@@ -898,13 +939,15 @@ export default class Todo extends View {
       .when(now, (el) => el.bg(faded(t.accent, TINT)))
       .child(this.mark(`tick-${i}`, "circle", m.colors[row.key] ?? t.dim, (cx) => this.tick(cx, row)))
       .when(row.at !== null, (el) => el.child(digits(div()).id(`time-${i}`).w(86).flex_none().text_size(12).text_color(tone ?? t.muted)
-        .on_mouse_down("left", (_e, cx) => this.startEdit(cx, row))
+        .on_mouse_down("left", (e, cx) => {
+          if (e.click_count === 1) this.startEdit(cx, row);
+        })
         .when(now, (time) => time.font_semibold())
         .child(timeOf(row.at, m.now))))
       .child(div().id(`text-${i}`).flex_1().min_w(0).truncate()
         .when(now, (text) => text.font_semibold())
-        .on_mouse_down("left", (e, cx) => {
-          if (e.click_count === 2) this.startEdit(cx, row);
+        .on_mouse_down("left", (e) => {
+          if (e.click_count === 1) this.pressed = { row, fresh: true };
         })
         .child(row.text))
       .children(this.tail(t, row, `del-${i}`, {

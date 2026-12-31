@@ -118,3 +118,30 @@ test("months turn over the year", () => {
   assert.deepEqual(shiftMonth({ year: 2027, month: 1 }, -1), { year: 2026, month: 12 });
   assert.equal(monthText({ year: 2027, month: 1 }), "Jan 2027");
 });
+
+test("the two handles pulled to both ends of the day stop short of a whole day", () => {
+  assert.deepEqual(dragTo(at(0, h(18)), "end", h(24)), at(0, h(23, 45)));
+  assert.deepEqual(dragTo(at(h(1), h(24)), "start", 0), at(h(0, 15), h(24)));
+});
+
+test("a handle with no quarter to go to stays where it is", () => {
+  const long = at(h(23, 58), h(47, 47));
+  assert.deepEqual(dragTo(long, "start", h(12)), long);
+  assert.deepEqual(dragTo(at(h(23, 50), h(23, 55)), "end", h(20)), at(h(23, 50), h(23, 55)));
+});
+
+test("whatever the controls do, a to-do starts inside its day and is shorter than one", () => {
+  const good = ({ start, end }) => start >= 0 && start < 1440 && end > start && end - start < 1440;
+  for (let start = 0; start < 1440; start += 37) {
+    for (let length = 1; length < 1440; length += 53) {
+      const when = at(start, start + length);
+      const next = [
+        ...[-15, 15].flatMap((by) => [stepStart(when, by), stepEnd(when, by)]),
+        ...[30, 60, 90, 120].map((minutes) => setLength(when, minutes)),
+        ...[-90, 0, 700, 1433, 1440, 1600].flatMap((minute) => [dragTo(when, "start", minute), dragTo(when, "end", minute)]),
+        ...["0", "9:30", "2359", "24"].flatMap((text) => [setStart(when, text).at, setEnd(when, text).at]).filter(Boolean),
+      ];
+      for (const result of next) assert.equal(good(result), true, JSON.stringify([when, result]));
+    }
+  }
+});

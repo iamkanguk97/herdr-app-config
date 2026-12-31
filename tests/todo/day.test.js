@@ -4,7 +4,7 @@ import { host, reset, run } from "../fake/herdr.js";
 import { ids } from "../fake/todo.js";
 import { space, list } from "../space-groups/fixtures.js";
 import {
-  APP, OTHER, repo, tabs, pane, projectFile, doneAt, fileOf, APP_SPACE, start, words, read, styleOf, within, fieldIn, rowTexts, type, enter, at, timed,
+  APP, OTHER, repo, tabs, pane, projectFile, doneAt, fileOf, APP_SPACE, start, words, read, styleOf, within, fieldIn, rowTexts, type, enter, at, timed, twice,
 } from "./panel.js";
 
 beforeEach(() => {
@@ -217,7 +217,7 @@ test("left open over midnight, the panel moves tomorrow's to-dos into Today and 
 
 test("an edit of the text alone leaves the time in the file", async () => {
   const m = await start({ files: { "app.md": projectFile(APP, README) } });
-  await m.fire("text-0", "on_mouse_down", "left", { click_count: 2 });
+  await twice(m, "text-0");
   await enter(m, "readme, again", "edit");
   assert.equal(fileOf("app.md"), projectFile(APP, timed("readme, again", "2026-12-30 16:00-17:00")));
 });
