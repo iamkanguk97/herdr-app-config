@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   parse, cleanBody, newFile, stamp, addItem, setDone, editItem, removeItem, clearDone, setTitle,
 } from "../../mods/todo/file.js";
+import { dayOf } from "../../mods/todo/when.js";
 
 const EXAMPLE = [
   "# herdr-app-config",
@@ -21,9 +22,9 @@ test("the spec's example reads as a title, an owner and two items", () => {
   assert.equal(list.title, "herdr-app-config");
   assert.deepEqual(list.owner, { kind: "project", folder: "/Users/me/dev/herdr-app-config" });
   assert.deepEqual(list.items, [
-    { line: "- [ ] README에 할 일 패널 설명 쓰기", nth: 0, text: "README에 할 일 패널 설명 쓰기", done: false, doneAt: null },
+    { line: "- [ ] README에 할 일 패널 설명 쓰기", nth: 0, text: "README에 할 일 패널 설명 쓰기", at: null, done: false, doneAt: null },
     {
-      line: "- [x] 패널 너비 정하기 <!-- done: 2026-12-30T11:02:00+09:00 -->", nth: 0, text: "패널 너비 정하기", done: true,
+      line: "- [x] 패널 너비 정하기 <!-- done: 2026-12-30T11:02:00+09:00 -->", nth: 0, text: "패널 너비 정하기", at: null, done: true,
       doneAt: Date.parse("2026-12-30T11:02:00+09:00"),
     },
   ]);
@@ -183,4 +184,69 @@ test("words typed after a done note stay when the to-do is opened, finished and 
   assert.equal(item.text, `foo ${first} trailing words`);
   assert.equal(item.doneAt, Date.parse("2026-12-30T11:02:00+09:00"));
   assert.equal(setDone(finished, ref(finished.trimEnd()), null), opened);
+});
+
+const DONE = "2026-12-30T15:20:00+09:00";
+const AT = { day: dayOf(2026, 12, 31), start: 22 * 60, end: 25 * 60 + 30 };
+const NOTE = "<!-- at: 2026-12-31 22:00-01:30 -->";
+
+test("a to-do's time is read from the note at the end of its line, before the done note", () => {
+  const [open, done, plain] = parse([
+    `- [ ] 릴리스 노트 쓰기 ${NOTE}`, `- [x] 패널 디자인 <!-- at: 2026-12-30 14:00-15:30 --> <!-- done: ${DONE} -->`, "- [ ] 아이콘 두께 맞추기", "",
+  ].join("\n")).items;
+  assert.deepEqual([open.text, open.at, open.done], ["릴리스 노트 쓰기", AT, false]);
+  assert.deepEqual([done.text, done.at, done.doneAt], ["패널 디자인", { day: dayOf(2026, 12, 30), start: 840, end: 930 }, Date.parse(DONE)]);
+  assert.deepEqual([plain.text, plain.at], ["아이콘 두께 맞추기", null]);
+});
+
+test("a time note that is not in the right form is part of the text, and no edit repairs it", () => {
+  const line = "- [ ] a <!-- at: 2026-12-31 9:00-10:00 -->";
+  const [item] = parse(`${line}\n`).items;
+  assert.deepEqual([item.text, item.at], ["a <!-- at: 2026-12-31 9:00-10:00 -->", null]);
+  const done = setDone(`${line}\n`, ref(line), DONE);
+  assert.equal(done, `- [x] a <!-- at: 2026-12-31 9:00-10:00 --> <!-- done: ${DONE} -->\n`);
+  assert.equal(setDone(done, ref(done.trimEnd()), null), `${line}\n`);
+});
+
+test("of two time notes on one line the last is the time and the first stays text", () => {
+  const [item] = parse(`- [ ] a <!-- at: 2026-12-30 09:00-10:00 --> ${NOTE}\n`).items;
+  assert.deepEqual([item.text, item.at], ["a <!-- at: 2026-12-30 09:00-10:00 -->", AT]);
+});
+
+test("a tick puts the done note after the time, and an untick leaves the time as it was written", () => {
+  for (const note of [NOTE, "<!--at:2026-12-31 22:00-01:30-->", "<!--  at:  2026-12-31 22:00-01:30  -->"]) {
+    const open = `- [ ] a ${note}`;
+    const done = setDone(`${open}\n`, ref(open), DONE);
+    assert.equal(done, `- [x] a ${note} <!-- done: ${DONE} -->\n`);
+    assert.deepEqual(parse(done).items[0].at, AT);
+    assert.equal(setDone(done, ref(done.trimEnd()), null), `${open}\n`);
+  }
+});
+
+test("a new item with a time ends in its note", () => {
+  assert.equal(addItem("", "a", AT), `- [ ] a ${NOTE}\n`);
+  assert.equal(addItem("", "a", null), "- [ ] a\n");
+  assert.equal(addItem("", "  ", AT), "");
+});
+
+test("an edit of the text leaves the time as it was written, on an open item and on a done one", () => {
+  const open = "- [ ] a <!--at:2026-12-31 22:00-01:30-->";
+  assert.equal(editItem(`${open}\n`, ref(open), "b"), "- [ ] b <!--at:2026-12-31 22:00-01:30-->\n");
+  const done = `- [x] a ${NOTE} <!-- done: ${DONE} -->`;
+  assert.equal(editItem(`${done}\n`, ref(done), "b"), `- [x] b ${NOTE} <!-- done: ${DONE} -->\n`);
+});
+
+test("an edit can set, change or remove the time together with the text", () => {
+  assert.equal(editItem("- [ ] a\r\n", ref("- [ ] a"), "b", AT), `- [ ] b ${NOTE}\r\n`);
+  const timed = `- [ ] a ${NOTE}`;
+  assert.equal(editItem(timed, ref(timed), "a", { ...AT, start: 23 * 60 }), "- [ ] a <!-- at: 2026-12-31 23:00-01:30 -->");
+  assert.equal(editItem(timed, ref(timed), "b", null), "- [ ] b");
+  assert.equal(editItem(timed, ref(timed), "  ", null), "- [ ] a");
+  assert.equal(editItem(timed, ref(timed), "  "), timed);
+});
+
+test("an edit with a time leaves every other line as it was", () => {
+  const text = `# t\r\nfree  text \r\n- [ ] a ${NOTE}\r\n\t<!-- at: nested -->\r\n- [ ] b`;
+  assert.equal(editItem(text, ref("- [ ] b"), "b", AT), `${text} ${NOTE}`);
+  assert.equal(editItem(text, ref(`- [ ] a ${NOTE}`), "a", null), text.replace(` ${NOTE}`, ""));
 });

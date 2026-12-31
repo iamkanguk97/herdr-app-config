@@ -1,9 +1,12 @@
 // No herdr import: tests run this file under plain Node.
 // A list file is split on "\n" and each line keeps its "\r", so a line no edit touches never changes.
 
+import { readAt, atNote } from "./when.js";
+
 const ITEM = /^- \[([ xX])\](?: (.*))?$/;
 // The time cannot run past a -->: of two notes on one line only the last is the done note, and the first stays text.
 const DONE_NOTE = /\s*<!--\s*done:\s*((?:(?!-->).)*?)\s*-->\s*$/;
+const AT_NOTE = /\s*<!--\s*at:\s*((?:(?!-->).)*?)\s*-->\s*$/;
 const OWNER = /^<!--\s*(project|space):\s*(.*?)\s*-->\s*$/;
 const TITLE = /^# (.*)$/;
 const UNDER_AN_ITEM = /^[ \t]+\S/;
@@ -24,6 +27,13 @@ function readTime(value) {
   return Number.isNaN(ms) ? null : ms;
 }
 
+// A note that is no time stays in the text, where the person can see it.
+function splitTime(body) {
+  const note = AT_NOTE.exec(body);
+  const at = note ? readAt(note[1]) : null;
+  return at ? { text: body.slice(0, note.index).trim(), at, note: note[0].trim() } : { text: body.trim(), at: null, note: null };
+}
+
 export function parse(text) {
   const lines = text.split("\n").map(bare);
   const title = TITLE.exec(lines[0])?.[1].trim() || null;
@@ -41,7 +51,8 @@ export function parse(text) {
     const body = m[2] ?? "";
     const note = DONE_NOTE.exec(body);
     const done = m[1] !== " ";
-    items.push({ line, nth, text: (note ? body.slice(0, note.index) : body).trim(), done, doneAt: done && note ? readTime(note[1]) : null });
+    const { text, at } = splitTime(note ? body.slice(0, note.index) : body);
+    items.push({ line, nth, text, at, done, doneAt: done && note ? readTime(note[1]) : null });
   });
   return { title, owner, items };
 }
@@ -94,7 +105,9 @@ function withoutTail(lines, hadTail) {
   return lines.join("\n");
 }
 
-export function addItem(text, body) {
+const withTime = (body, note) => (note === null ? body : `${body} ${note}`);
+
+export function addItem(text, body, at = null) {
   const clean = cleanBody(body);
   if (clean === "") return text;
   const lines = text.split("\n");
@@ -102,8 +115,8 @@ export function addItem(text, body) {
   lines.forEach((line, i) => {
     if (ITEM.test(bare(line))) last = i;
   });
-  const at = last >= 0 ? endOf(lines, last) : lines.at(-1) === "" ? lines.length - 1 : lines.length;
-  insert(lines, at, `- [ ] ${clean}`, fileEnd(text));
+  const place = last >= 0 ? endOf(lines, last) : lines.at(-1) === "" ? lines.length - 1 : lines.length;
+  insert(lines, place, `- [ ] ${withTime(clean, at && atNote(at))}`, fileEnd(text));
   return lines.join("\n");
 }
 
@@ -126,10 +139,15 @@ export function setDone(text, ref, time) {
   return rewrite(text, ref, ({ body }) => (time === null ? `- [ ] ${body}` : doneLine("x", body, time)));
 }
 
-export function editItem(text, ref, body) {
+// `at` left out keeps the time as it is written, and null removes it.
+export function editItem(text, ref, body, at) {
   const clean = cleanBody(body);
-  if (clean === "") return text;
-  return rewrite(text, ref, ({ mark, time }) => (time === null ? `- [${mark}] ${clean}` : doneLine(mark, clean, time)));
+  if (clean === "" && at === undefined) return text;
+  return rewrite(text, ref, ({ mark, body: old, time }) => {
+    const was = splitTime(old);
+    const next = withTime(clean || was.text, at === undefined ? was.note : at && atNote(at));
+    return time === null ? `- [${mark}] ${next}` : doneLine(mark, next, time);
+  });
 }
 
 export function removeItem(text, ref) {
