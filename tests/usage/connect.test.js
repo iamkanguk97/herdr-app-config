@@ -127,6 +127,7 @@ test("the exit code and an input nobody reads are as without the script", () => 
   const dir = person({ statusLine: { type: "command", command: "echo mine; exit 3" } });
   done(home, dir, "on");
   assert.deepEqual(draw(dir), [3, "mine"]);
+  assert.deepEqual(keptLimits(dir), LIMITS);
 });
 
 test("the status line still shows when the script is gone", () => {

@@ -55,21 +55,39 @@ A new space made here goes at the end of the list, except one in a worktree, whi
 
 In the `seasons-lab` layout the `usage` mod shows Claude Code's plan limits under the Spaces list. Each limit is one line: its name, a bar, the share used and the time left until it resets.
 
-- **Limits**: `5h` is the five-hour limit, `Week` the weekly one, and `Fable` the weekly limit for the Fable model alone. A limit your account does not have is not shown.
+- **Limits**: `5h` is the five-hour limit, `Week` the weekly one, and `Fable` the weekly limit for the Fable model alone. A limit without a value is not shown, and with none of the three the whole block is hidden.
 - **Tick**: the vertical line on a bar marks how much of the limit's period has gone by. A bar that reaches past it means you have used more than the time gone by would suggest.
 - **Colors**: the bar and the share turn yellow at 75% and red at 90%. When a limit is used up, `5h used up` or the like appears beside `Claude Code`.
-- **Refresh time**: `2m ago` at the top right means the values are two minutes old. After 10 minutes it turns yellow and the values fade.
-- **Details**: point at a line to see when the limit resets and how much of its period has gone by.
+- **Refresh time**: `2m ago` at the top right means the latest value is two minutes old. After 10 minutes it turns yellow. A limit whose own value is over 10 minutes old turns paler, that line alone.
+- **Details**: point at a line to see when the limit resets and how much of its period has gone by. A paler line also says how old its value is.
 - **Narrow sidebar**: below 200 px the time left goes, and below 160 px only the icon and the `5h` share are left. A red dot on the icon means another limit is at 90% or more. While the sidebar is hidden, so is the usage.
 
 ### Where the values come from
 
-[ccstatusline](https://github.com/sirmalloc/ccstatusline), a status line for Claude Code, gets them from Anthropic's server and keeps them in a file. The `usage` mod only reads that file, `~/.cache/ccstatusline/usage-<16 characters>.json`, every 30 seconds. Checked with ccstatusline 2.2.34.
+| Limit | Source | Needs |
+|---|---|---|
+| `5h`, `Week` | what Claude Code passes to its status line command | connecting Claude Code's status line |
+| `Fable` | the file [ccstatusline](https://github.com/sirmalloc/ccstatusline) keeps | ccstatusline (optional) |
 
-1. Use ccstatusline as Claude Code's status line.
-2. Run `npx ccstatusline` and add the `Weekly Fable Usage` item to the status line. Without it ccstatusline rarely refreshes the file, and the values are often faded.
+Claude Code does not pass the Fable limit to the status line, so it is shown only when ccstatusline has saved it. Asking Anthropic's server directly would mean using Claude Code's login token, and the [official documentation](https://code.claude.com/docs/en/legal-and-compliance) tells developers not to collect, store or intermediate such tokens, so this setup does not. ccstatusline does ask the server with that token; whether to use it is up to you.
 
-ccstatusline refreshes the file only when Claude Code draws its status line, so the values also fade when you have not used Claude Code for 10 minutes. If you use several Claude Code settings folders (`CLAUDE_CONFIG_DIR`), the one refreshed last is shown.
+**Connecting the status line**: answer `on` to `Claude Code's 5h and Week limits` when installing. You can also connect or disconnect later:
+
+```sh
+./install.sh --status-line on --yes
+./install.sh --status-line off --yes
+```
+
+- It puts `mods/usage/statusline.sh` before the status line command in `~/.claude/settings.json`. Your own command still runs and the status line looks the same. If you had no status line, the command that goes in prints nothing.
+- From what it is passed, the script keeps only the limits and the time spent on answers, in `~/.cache/herdr-app-config/`. It contacts no server and handles no token.
+- The settings as they were stay beside the file as `settings.json.before-herdr-app-config`. Disconnecting, or `uninstall.sh`, brings your own command back and removes that copy.
+- Claude Code passes these values only for subscriptions such as Pro and Max, and only after a session's first answer.
+
+**ccstatusline**: if you already use it, there is nothing to set up. The `usage` mod only reads `~/.cache/ccstatusline/usage-<16 characters>.json`. That file has `5h` and `Week` too, so all three limits show even without connecting the status line. With both, each limit is the more recent of the two. Checked with ccstatusline 2.2.34.
+
+ccstatusline refreshes that file about every 3 minutes when its status line has the `Weekly Fable Usage` item, and rarely without it. So without the item the `Fable` line is often paler.
+
+The `usage` mod reads the files again every 30 seconds. Both are refreshed only while you use Claude Code, so after 10 minutes without it every line turns paler. If you use several Claude Code settings folders (`CLAUDE_CONFIG_DIR`), the values refreshed last are shown. Only the folder `CLAUDE_CONFIG_DIR` names when you install is connected.
 
 ## Install
 
@@ -94,6 +112,7 @@ What the script does:
 - Lists what it installed in `.herdr-app-config.files` in the Herdr home. Run again, it updates only those files.
 - Before copying, checks that the mods pass `herdr-app check` on your Herdr.
 - Asks each option. Move with ↑ and ↓ and press Enter. The pointer starts on the current choice, and Enter without moving leaves that option as it is. Only what you change is written, to `layouts.<layout>.<option>` in `settings.json`; the file as it was is kept as `settings.json.bak`.
+- If Claude Code's settings folder is there, asks last whether to connect its status line. Unless you choose `on`, Claude Code's settings are left alone. [Where the values come from](#where-the-values-come-from) says what it does.
 - Switches to the installed layout. Your own layout stays; pick it again in Settings > Look.
 - Leaves `keys.json` alone.
 
@@ -151,11 +170,12 @@ Without a clone:
 curl -fsSL https://raw.githubusercontent.com/iamkanguk97/herdr-app-config/main/uninstall.sh | bash
 ```
 
-It removes only the files listed in `.herdr-app-config.files`, after switching to the `main` layout if an installed one is shown. It leaves:
+It removes only the files listed in `.herdr-app-config.files`, after switching to the `main` layout if an installed one is shown. If you connected Claude Code's status line, your own command is back. It leaves:
 
 - your choices in `settings.json`, and `settings.json.bak`
 - what Herdr saved: the layout's state in `layouts/.state/`, and `seasons.current` and `seasons.applied` in `shared.json`
 - space groups: `space-groups.groups` (the groups), `space-groups.folder` (the default folder) and `space-groups.aside` (the spaces set aside) in `shared.json`, and `data/space-groups/` (which groups are folded, when you saw that an agent finished, and when each space was made)
+- usage: the limits kept in `~/.cache/herdr-app-config/`
 
 ## Development
 
@@ -183,7 +203,9 @@ herdr-app check mods/usage
 | `mods/space-groups/finished.js` | remembers when you saw that an agent finished, and decides how long the gray badge shows |
 | `mods/space-groups/rows.js`, `view.js`, `menu.js`, `fold.js`, `colors.js` | the list's rows, how they look, menus, folding and colors |
 | `mods/space-groups/main.js` | connects these to Herdr and draws the list |
-| `mods/usage/claude.js` | turns ccstatusline's file into a list of limits; nothing else knows the file's shape |
+| `mods/usage/statusline.sh` | keeps the limits Claude Code passes to its status line command in a file |
+| `mods/usage/connect.sh` | puts that script into Claude Code's status line command and takes it out |
+| `mods/usage/claude.js` | turns that file and ccstatusline's into a list of limits; nothing else knows their shapes |
 | `mods/usage/limits.js`, `words.js`, `view.js` | decide each limit's level, the texts, what each state shows and the block's height |
 | `mods/usage/main.js` | reads the file and draws the limits |
 
@@ -195,7 +217,7 @@ herdr-app check mods/usage
 - The code was written from the documentation Herdr provides (`AGENTS.md`, `herdr.d.ts`, `gpui-kit.d.ts`).
 - The idea of drawing effects over the whole window comes from [speardragon/herdr-app-config](https://github.com/speardragon/herdr-app-config): a floating block of no size whose particles overflow it, and the window size read from `window.json`.
 - Space groups take their idea from Chrome's tab groups. The list looks and behaves like Herdr's own Spaces list; parts of that mod's code were read to check how it behaves, and none was copied.
-- The shape of the file the `usage` mod reads was learned from ccstatusline's code. None of that code was copied.
+- What Claude Code passes to the status line command is read as its [documentation](https://code.claude.com/docs/en/statusline) describes. The shape of ccstatusline's file was learned from its code. None of that code was copied.
 - The particle shapes and icons (SVG) were drawn for this repository, except the Claude Code icon, which is the one that comes with Herdr.
 
 ## License

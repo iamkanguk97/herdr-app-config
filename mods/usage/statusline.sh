@@ -7,7 +7,8 @@ export LC_ALL=C
 trap '' PIPE
 
 input=$(cat)
-printf '%s\n' "$input" 2>/dev/null
+# In a shell of its own: what bash cannot write stays in its buffer and would turn up in the next output.
+(printf '%s\n' "$input") 2>/dev/null
 
 line=$(printf '%s' "$input" | tr '\n' ' ')
 # The last match of $1's group. A quote inside a JSON string is written \", so text cannot pass for a key.

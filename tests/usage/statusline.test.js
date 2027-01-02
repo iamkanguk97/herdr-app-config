@@ -134,12 +134,17 @@ test("a folder that cannot be made costs the status line nothing", () => {
   assert.equal(run(join(home, "gone"), input(), { HOME: "" }).trimEnd(), JSON.stringify(input()));
 });
 
-test("the next command may stop reading early", () => {
-  const home = newHome();
-  const long = input({ padding: "x".repeat(300_000) });
-  const result = spawnSync("/bin/sh", ["-c", `sh '${SCRIPT}' | { echo mine; }`], {
-    input: JSON.stringify(long), encoding: "utf8", env: { PATH: process.env.PATH, HOME: home }, timeout: 10_000,
-  });
-  assert.deepEqual([result.status, result.stdout, result.stderr], [0, "mine\n", ""]);
-  assert.deepEqual(values(home).rate_limits, LIMITS);
+test("the next command may end without reading, whatever the length of the input", () => {
+  for (const length of [0, 300_000]) {
+    for (let time = 0; time < 5; time++) {
+      const home = newHome();
+      // The pause lets the next command end before the script writes to it.
+      const result = spawnSync("/bin/sh", ["-c", `{ sleep 0.05; cat; } | sh '${SCRIPT}' | { echo mine; }`], {
+        input: JSON.stringify(input({ padding: "x".repeat(length) })), encoding: "utf8", env: { PATH: process.env.PATH, HOME: home }, timeout: 10_000,
+      });
+      assert.deepEqual([result.status, result.stdout, result.stderr], [0, "mine\n", ""]);
+      assert.deepEqual(kept(home), [FILE]);
+      assert.deepEqual(values(home), { spent: 2300, rate_limits: LIMITS });
+    }
+  }
 });

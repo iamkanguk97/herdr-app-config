@@ -55,21 +55,39 @@
 
 `seasons-lab` 레이아웃에서는 `usage` mod가 Spaces 목록 아래에 Claude Code의 한도를 보여 줍니다. 한도마다 이름, 막대, 쓴 비율, 초기화까지 남은 시간이 한 줄에 나옵니다.
 
-- **한도**: `5h`는 5시간 한도, `Week`는 일주일 한도, `Fable`은 Fable 모델에만 걸리는 일주일 한도입니다. 계정에 없는 한도는 나오지 않습니다.
+- **한도**: `5h`는 5시간 한도, `Week`는 일주일 한도, `Fable`은 Fable 모델에만 걸리는 일주일 한도입니다. 값이 없는 한도는 나오지 않고, 셋 다 없으면 사용량 자체가 보이지 않습니다.
 - **세로선**: 막대 위의 세로선은 한도의 기간이 얼마나 지났는지 나타냅니다. 막대가 세로선보다 길면 지난 시간에 비해 많이 쓴 것입니다.
 - **색**: 막대와 비율은 75%부터 노란색, 90%부터 빨간색입니다. 다 쓰면 `Claude Code` 옆에 `5h used up`처럼 나옵니다.
-- **갱신 시각**: 오른쪽 위의 `2m ago`는 값이 2분 전 것이라는 뜻입니다. 10분이 지나면 이 글자가 노란색으로 바뀌고 값이 흐려집니다.
-- **자세히 보기**: 줄에 마우스를 올리면 초기화 시각과 지난 기간의 비율도 나옵니다.
+- **갱신 시각**: 오른쪽 위의 `2m ago`는 가장 최근 값이 2분 전 것이라는 뜻입니다. 10분이 지나면 이 글자가 노란색으로 바뀝니다. 한도마다 값이 10분보다 오래되면 그 줄만 색이 옅어집니다.
+- **자세히 보기**: 줄에 마우스를 올리면 초기화 시각과 지난 기간의 비율도 나옵니다. 색이 옅은 줄에는 언제 값인지도 나옵니다.
 - **좁힌 사이드바**: 폭이 200px보다 좁으면 남은 시간이 빠지고, 160px보다 좁으면 아이콘과 `5h` 비율만 나옵니다. 다른 한도가 90% 이상이면 아이콘에 빨간 점이 붙습니다. 사이드바를 숨기면 사용량도 보이지 않습니다.
 
 ### 값을 가져오는 곳
 
-값은 Claude Code의 상태 줄 도구인 [ccstatusline](https://github.com/sirmalloc/ccstatusline)이 Anthropic 서버에서 받아 둔 것입니다. `usage` mod는 `~/.cache/ccstatusline/usage-<16자리>.json`을 30초마다 읽기만 합니다. ccstatusline 2.2.34에서 확인했습니다.
+| 한도 | 가져오는 곳 | 필요한 것 |
+|---|---|---|
+| `5h`, `Week` | Claude Code가 상태 줄 명령에 넘겨주는 값 | Claude Code의 상태 줄 연결 |
+| `Fable` | [ccstatusline](https://github.com/sirmalloc/ccstatusline)이 저장해 둔 파일 | ccstatusline (선택) |
 
-1. Claude Code의 상태 줄에 ccstatusline을 씁니다.
-2. `npx ccstatusline`을 실행해서 상태 줄에 `Weekly Fable Usage` 항목을 넣습니다. 이 항목이 없으면 ccstatusline이 파일을 드물게 갱신해서 값이 자주 흐려집니다.
+Fable 한도는 Claude Code가 상태 줄에 넘겨주지 않아서, ccstatusline이 저장해 둔 값이 있을 때만 보여 줍니다. Anthropic 서버에 직접 물으려면 Claude Code의 로그인 토큰을 꺼내 써야 하는데, [공식 문서](https://code.claude.com/docs/en/legal-and-compliance)가 개발자에게 이런 토큰을 모으거나 저장하거나 중간에서 다루지 말라고 해서 그렇게 하지 않습니다. ccstatusline은 이 토큰으로 서버에 묻는 도구이니, 쓸지는 직접 정하시면 됩니다.
 
-ccstatusline은 Claude Code가 상태 줄을 그릴 때만 파일을 갱신합니다. 그래서 Claude Code를 10분 넘게 쓰지 않아도 값이 흐려집니다. Claude Code의 설정 폴더(`CLAUDE_CONFIG_DIR`)를 여러 개 쓰면 마지막에 갱신된 쪽의 값이 나옵니다.
+**상태 줄 연결**: 설치할 때 `Claude Code's 5h and Week limits` 질문에서 `on`을 고릅니다. 나중에 연결하거나 끊을 수도 있습니다.
+
+```sh
+./install.sh --status-line on --yes
+./install.sh --status-line off --yes
+```
+
+- `~/.claude/settings.json`의 상태 줄 명령 앞에 `mods/usage/statusline.sh`를 넣습니다. 원래 명령은 그대로 실행되고 상태 줄의 모양도 같습니다. 상태 줄을 쓰지 않았다면 아무것도 출력하지 않는 명령이 들어갑니다.
+- 스크립트는 넘겨받은 값에서 한도와 응답에 걸린 시간만 `~/.cache/herdr-app-config/`에 저장합니다. 서버에 접속하지 않고 토큰도 다루지 않습니다.
+- 바꾸기 전의 설정은 같은 폴더에 `settings.json.before-herdr-app-config`로 남깁니다. 연결을 끊거나 `uninstall.sh`를 실행하면 원래 명령으로 되돌리고 이 파일을 지웁니다.
+- Claude Code는 Pro나 Max 같은 구독 계정에만, 세션에서 첫 응답을 받은 뒤부터 이 값을 넘겨줍니다.
+
+**ccstatusline**: 이미 쓰고 있으면 따로 할 일이 없습니다. `usage` mod가 `~/.cache/ccstatusline/usage-<16자리>.json`을 읽기만 합니다. 이 파일에는 `5h`와 `Week`도 있어서, 상태 줄을 연결하지 않아도 세 한도가 나옵니다. 둘 다 있으면 한도마다 더 최근 값을 씁니다. ccstatusline 2.2.34에서 확인했습니다.
+
+ccstatusline은 상태 줄에 `Weekly Fable Usage` 항목이 있으면 이 파일을 약 3분마다 갱신하고, 없으면 드물게 갱신합니다. 그래서 이 항목이 없으면 `Fable` 줄의 색이 자주 옅어집니다.
+
+`usage` mod는 파일을 30초마다 다시 읽습니다. 두 파일 모두 Claude Code를 쓰는 동안에만 갱신되므로, 10분 넘게 쓰지 않으면 모든 줄의 색이 옅어집니다. Claude Code의 설정 폴더(`CLAUDE_CONFIG_DIR`)를 여러 개 쓰면 마지막에 갱신된 쪽의 값이 나옵니다. 상태 줄은 설치할 때의 `CLAUDE_CONFIG_DIR` 폴더에만 연결합니다.
 
 ## 설치
 
@@ -94,6 +112,7 @@ curl -fsSL https://raw.githubusercontent.com/iamkanguk97/herdr-app-config/main/i
 - 설치한 파일의 목록을 Herdr 홈의 `.herdr-app-config.files`에 적어 둡니다. 다시 실행하면 그 목록의 파일만 새 버전으로 바꿉니다.
 - 복사하기 전에 mod가 설치된 Herdr에서 `herdr-app check`를 통과하는지 확인합니다.
 - 옵션을 하나씩 묻습니다. ↑↓로 고르고 Enter로 정합니다. 처음에 가리키는 항목이 지금 값이고, 옮기지 않고 Enter를 누르면 그 옵션은 그대로 둡니다. 바꾼 값만 `settings.json`의 `layouts.<레이아웃>.<옵션>`에 쓰고, 쓰기 전의 파일을 `settings.json.bak`으로 남깁니다.
+- Claude Code의 설정 폴더가 있으면 상태 줄을 연결할지 마지막에 묻습니다. `on`을 고르지 않으면 Claude Code의 설정은 건드리지 않습니다. 하는 일은 [값을 가져오는 곳](#값을-가져오는-곳)에 적었습니다.
 - 끝나면 설치한 레이아웃으로 바꿉니다. 쓰던 레이아웃은 그대로 있고 Settings > Look에서 다시 고를 수 있습니다.
 - `keys.json`은 건드리지 않습니다.
 
@@ -151,11 +170,12 @@ Herdr의 Settings(`cmd-,`) > Look 맨 위에 있는 레이아웃 카드에서 �
 curl -fsSL https://raw.githubusercontent.com/iamkanguk97/herdr-app-config/main/uninstall.sh | bash
 ```
 
-`.herdr-app-config.files`에 적힌 파일만 지웁니다. 설치한 레이아웃을 보고 있었다면 먼저 `main` 레이아웃으로 바꿉니다. 다음은 그대로 둡니다.
+`.herdr-app-config.files`에 적힌 파일만 지웁니다. 설치한 레이아웃을 보고 있었다면 먼저 `main` 레이아웃으로 바꿉니다. Claude Code의 상태 줄을 연결했다면 원래 명령으로 되돌립니다. 다음은 그대로 둡니다.
 
 - `settings.json`에 저장된 선택과 `settings.json.bak`
 - Herdr가 저장해 둔 상태: `layouts/.state/`의 레이아웃 상태, `shared.json`의 `seasons.current`와 `seasons.applied`
 - Space 그룹: `shared.json`의 `space-groups.groups`(그룹), `space-groups.folder`(기본 폴더), `space-groups.aside`(치워 둔 space), `data/space-groups/`(접어 둔 그룹, 끝난 것을 본 시각, space를 만든 시각)
+- 사용량: `~/.cache/herdr-app-config/`에 저장한 한도
 
 ## 개발
 
@@ -183,7 +203,9 @@ herdr-app check mods/usage
 | `mods/space-groups/finished.js` | 끝난 것을 언제 봤는지 기억하고 회색 체크 배지를 언제까지 보일지 정합니다 |
 | `mods/space-groups/rows.js`, `view.js`, `menu.js`, `fold.js`, `colors.js` | 목록의 줄, 표시, 메뉴, 접힘, 색을 정합니다 |
 | `mods/space-groups/main.js` | 위의 것들을 Herdr에 연결하고 목록을 그립니다 |
-| `mods/usage/claude.js` | ccstatusline의 파일을 한도 목록으로 바꿉니다. 파일의 모양은 여기서만 다룹니다 |
+| `mods/usage/statusline.sh` | Claude Code가 상태 줄 명령에 넘겨주는 한도를 파일에 저장합니다 |
+| `mods/usage/connect.sh` | 위 스크립트를 Claude Code의 상태 줄 명령에 넣고 뺍니다 |
+| `mods/usage/claude.js` | 위의 파일과 ccstatusline의 파일을 한도 목록으로 바꿉니다. 두 파일의 모양은 여기서만 다룹니다 |
 | `mods/usage/limits.js`, `words.js`, `view.js` | 한도의 단계, 글자, 상태마다 보일 값과 블록의 높이를 정합니다 |
 | `mods/usage/main.js` | 파일을 읽고 한도를 그립니다 |
 
@@ -195,7 +217,7 @@ herdr-app check mods/usage
 - 코드는 Herdr가 제공하는 문서(`AGENTS.md`, `herdr.d.ts`, `gpui-kit.d.ts`)를 보고 새로 썼습니다.
 - 창 전체 위에 효과를 띄우는 아이디어는 [speardragon/herdr-app-config](https://github.com/speardragon/herdr-app-config)에서 얻었습니다. 크기가 0인 floating block에서 입자를 넘치게 그리고, `window.json`에서 창 크기를 읽는 방법입니다.
 - Space 그룹은 Chrome의 탭 그룹에서 아이디어를 얻었습니다. 목록의 모양과 동작은 Herdr의 기본 Spaces 목록을 따랐습니다. 동작을 확인하려고 기본 mod의 코드 일부를 읽었지만 복사하지는 않았습니다.
-- `usage` mod가 읽는 파일의 모양은 ccstatusline의 코드를 읽고 알아냈습니다. 코드를 복사하지는 않았습니다.
+- Claude Code가 상태 줄 명령에 넘겨주는 값은 [공식 문서](https://code.claude.com/docs/en/statusline)를 보고 읽습니다. ccstatusline이 저장하는 파일의 모양은 ccstatusline의 코드를 읽고 알아냈습니다. 코드를 복사하지는 않았습니다.
 - 입자 모양과 아이콘(SVG)은 이 저장소를 위해 직접 그렸습니다. Claude Code 아이콘만 Herdr에 들어 있는 것을 씁니다.
 
 ## 라이선스
