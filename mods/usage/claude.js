@@ -4,13 +4,13 @@
 const HOUR = 3_600_000;
 const WEEK = 7 * 24 * HOUR;
 
-export const CLAUDE = { id: "claude", name: "Claude Code", icon: "icons/claude.svg" };
-
 const LIMITS = [
   { label: "5h", model: null, period: 5 * HOUR, used: "sessionUsage", resetAt: "sessionResetAt" },
   { label: "Week", model: null, period: WEEK, used: "weeklyUsage", resetAt: "weeklyResetAt" },
   { label: "Fable", model: "Fable", period: WEEK, used: "fableUsage", resetAt: "fableResetAt" },
 ];
+
+export const CLAUDE = { id: "claude", name: "Claude Code", icon: "icons/claude.svg", labels: LIMITS.map((limit) => limit.label) };
 
 // ccstatusline names the file after a hash of Claude Code's settings folder; its other files there hold no limits.
 const ACCOUNT_FILE = /^(\d+) (.*\/usage-[0-9a-f]{16}\.json)$/;
