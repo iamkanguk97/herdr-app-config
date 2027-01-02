@@ -513,6 +513,16 @@ test("uninstall removes what was installed and nothing else", () => {
   assert.ok(calls(home).includes("do layout.switch --name main"));
 });
 
+test("uninstall removes the notifier app that away-alert built", () => {
+  const home = join(work, "with-notifier");
+  mkdirSync(home);
+  assert.equal(run("install.sh", ["--yes"], home).status, 0);
+  put(home, { "data/away-alert/Herdr.app/Contents/Info.plist": "x", "data/away-alert/Herdr.app.sum": "1", "data/other/kept": "x" });
+  assert.equal(run("uninstall.sh", [], home).status, 0);
+  assert.deepEqual(tree(home).filter((file) => file.startsWith("data/")), ["data/other/kept"]);
+  assert.ok(!existsSync(join(home, "data/away-alert")));
+});
+
 test("uninstall does not switch layouts when another one is shown", () => {
   const home = newHome();
   assert.equal(run("install.sh", ["--yes"], home).status, 0);

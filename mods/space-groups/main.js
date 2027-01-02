@@ -46,6 +46,9 @@ const INSET = 4;
 const STATUS_SIZE = 14;
 // Leaves room for the line from the main checkout before a worktree's own status.
 const CHILD_INSET = 20;
+// Between the last worktree of a main space and the next space, with a line in the middle.
+const DIVIDER_GAP = 9;
+const DIVIDER_TOP = -(DIVIDER_GAP + 1) / 2;
 // Icon and color. Color asks for a look, so finished work already looked at and rest have none.
 const STATUS_ICONS = {
   blocked: ["blocked", "blocked"], done: ["done", "done"], working: ["working", "working"], finished: ["done", "dim"], idle: ["idle", "dim"],
@@ -497,31 +500,37 @@ export default class SpaceGroups extends View {
         .on_window_mouse_up("left", (e, cx) => this.release(e, cx)))
       .children(m.rows.map((row, i) => {
         if (rail) return this.railRow(t, m, row);
-        const el = (row.kind === "space" ? this.spaceRow(t, m, row, m.rows[i + 1]?.child === true) : row.kind === "group" ? this.groupRow(t, row) : this.machineRow(t, row))
-          .when(this.drag !== null, (el) => el.on_mouse_move((e, cx) => this.hover(row, e, cx)));
         const edge = lineEdge(line, i, count);
-        return edge ? el.child(dropLine(t, row, edge, line.indent)) : el;
+        const divided = row.kind === "space" && !row.child && m.rows[i - 1]?.child === true;
+        const el = (row.kind === "space" ? this.spaceRow(t, m, row, m.rows[i + 1]?.child === true, divided) : row.kind === "group" ? this.groupRow(t, row) : this.machineRow(t, row))
+          .when(this.drag !== null, (el) => el.on_mouse_move((e, cx) => this.hover(row, e, cx)))
+          // Part of the row, not a child of the list: scroll_to_item() counts those.
+          .when(divided && edge !== "top", (el) => el.child(divider(t, row)));
+        return edge ? el.child(dropLine(t, row, edge, line.indent, divided)) : el;
       }));
   }
 
-  spaceRow(t, m, row, more) {
+  spaceRow(t, m, row, more, divided) {
     const work = workParts(row);
     const made = this.created[row.id];
     const old = made === undefined ? null : Date.now() - made;
     const hover = this.drag?.moving ? "" : hoverText({ ...row, repo: this.facts[row.id]?.repo ?? null, made: old === null ? null : ageWords(old) });
-    const left = 8 + (row.group ? INSET : 0);
+    const left = contentLeft(row);
     const fade = (el) => (row.aside ? el.opacity(ASIDE_OPACITY) : el);
     const status = statusIcon(t, row.status === "idle" && m.finished.has(row.id) ? "finished" : row.status);
     return h_flex().id(`row:${row.key}`).relative().h(ROW_H).flex_none().mx(8).pl(left + (row.child ? CHILD_INSET : 0)).pr(8).gap(8).items_center()
       .rounded(6).text_size(13)
+      .when(divided, (el) => el.mt(DIVIDER_GAP))
       .when(row.active, (el) => el.bg(t.selected))
       .when(!row.active, (el) => el.hover((s) => s.bg(t.hover)))
       .when(this.drag?.moving === true && isDraggedRow(row, this.drag), (el) => el.opacity(0.4))
       .when(hover !== "", (el) => el.tooltip(hover))
-      .when(row.group !== null, (el) => el.child(groupLine(t, row)))
+      .when(row.group !== null, (el) => el.child(groupLine(t, row, divided ? DIVIDER_GAP : 0)))
       .when(row.child, (el) => el.children(worktreeLines(t, row, left + STATUS_SIZE / 2, more)))
       .child(fadesIcon(row.status) ? fade(status) : status)
-      .child(fade(div().flex_shrink_1().min_w(0).truncate().text_color(t.foreground).child(row.title)))
+      .child(fade(div().flex_shrink_1().min_w(0).truncate().text_color(nameColor(t, row))
+        .when(!row.linked, (el) => el.font_bold())
+        .child(row.title)))
       .child(div().flex_1().min_w(0))
       .when(work.length > 0, (el) => el.child(h_flex().flex_none().gap(6)
         .children(work.map(({ text, color }) => fade(div().text_size(12).text_color(t[color]).child(text))))))
@@ -860,11 +869,23 @@ function statusDisc(t, status) {
     .child(div().size(6).rounded_full().bg(t[status]));
 }
 
-function groupLine(t, row) {
-  return div().id(`line:${row.key}`).absolute().left(2).top(0).bottom(0).w(2).bg(t[groupThemeKey(row.groupColor)]);
+// above: the gap over the row that the line runs through.
+function groupLine(t, row, above = 0) {
+  return div().id(`line:${row.key}`).absolute().left(2).top(-above).bottom(0).w(2).bg(t[groupThemeKey(row.groupColor)]);
 }
 
-function dropLine(t, row, edge, indent) {
+const contentLeft = (row) => 8 + (row.group ? INSET : 0);
+
+// A row set aside is faded as a whole; dimming its name as well would make it hard to read.
+function nameColor(t, row) {
+  return row.linked && !row.aside ? blend(t.foreground, t.chrome, 0.28) : t.foreground;
+}
+
+function divider(t, row) {
+  return div().id(`divider:${row.key}`).absolute().left(contentLeft(row)).right(8).top(DIVIDER_TOP).h(1).bg(blend(t.dim, t.chrome, 0.45));
+}
+
+function dropLine(t, row, edge, indent, divided) {
   const el = div().id(`drop:${row.key}`).absolute().left(indent ? 8 + INSET : 0).right(0).h(2).rounded(1).bg(t.accent);
-  return edge === "top" ? el.top(-1) : el.bottom(-1);
+  return edge === "top" ? el.top(divided ? DIVIDER_TOP : -1) : el.bottom(-1);
 }

@@ -2,6 +2,7 @@
   "id": "root",
   "type": "row",
   "title": "Seasons lab",
+  "toast": "agent-cards",
   "divider": { "width": 1, "color": "border" },
   "options": {
     "season": {
@@ -47,7 +48,10 @@
       ]
     }
   },
-  "floating": [{ "id": "seasons", "content": { "mod": "seasons" }, "edge": "top", "align": "start" }],
+  "floating": [
+    { "id": "seasons", "content": { "mod": "seasons" }, "edge": "top", "align": "start" },
+    { "id": "away-alert", "content": { "mod": "away-alert" }, "edge": "top", "align": "end" }
+  ],
   "children": [
     {
       "id": "sidebar",
@@ -66,10 +70,20 @@
       "id": "work",
       "type": "column",
       "children": [
-        { "id": "tabs", "type": "block", "size": { "px": 30 }, "content": { "mod": "tabs" } },
+        {
+          "id": "tabs",
+          "type": "row",
+          "size": { "px": 30 },
+          "resizable": false,
+          "children": [
+            { "id": "tab-list", "type": "block", "content": { "mod": "tabs" } },
+            { "id": "todo-button", "type": "block", "size": { "px": 74 }, "content": { "mod": "todo-button" } }
+          ]
+        },
         {
           "id": "main",
           "type": "block",
+          "floating": [{ "id": "agent-cards", "content": { "mod": "agent-cards" }, "edge": "top", "align": "end" }],
           "content": {
             "tab": "active",
             "pane": {
@@ -81,6 +95,7 @@
           }
         }
       ]
-    }
+    },
+    { "id": "todo", "type": "block", "size": { "px": 368 }, "min": 280, "max": 900, "hidden": true, "content": { "mod": "todo" } }
   ]
 }

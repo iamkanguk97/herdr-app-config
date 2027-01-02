@@ -51,6 +51,12 @@ test("mostUrgent: blocked > done > working > idle, null when none", () => {
   assert.equal(mostUrgent([]), null);
 });
 
+test("a worktree's row says so, also when its main checkout is not open to hang from", () => {
+  const facts = { app: main("/r/.git"), feat: linked("/r/.git"), x: linked("/other/.git") };
+  assert.deepEqual(rows(HIDDEN, { facts }).map((r) => [r.id, r.linked, r.child]), [["app", false, false], ["feat", true, true], ["x", true, false]]);
+  assert.equal(rows(list("new"), { facts: {} })[0].linked, false, "git has not answered yet");
+});
+
 test("one row per space with what the row shows", () => {
   const spaces = list(
     space("a", { name: "alpha", branch: "main", active: true, status: "working" }),
@@ -61,12 +67,12 @@ test("one row per space with what the row shows", () => {
   assert.deepEqual(out, [
     {
       kind: "space", key: "space:a", id: "a", machine: null, entry: 0, name: "alpha", title: "alpha", mark: "A", branch: "main",
-      changed: 3, ahead: 2, behind: 0, active: true, status: "working", color: "#112233", child: false, parent: null,
+      changed: 3, ahead: 2, behind: 0, active: true, status: "working", color: "#112233", child: false, linked: false, parent: null,
       group: null, groupColor: null, draggable: true, aside: false,
     },
     {
       kind: "space", key: "space:b", id: "b", machine: null, entry: 1, name: "beta", title: "beta", mark: "B", branch: null,
-      changed: null, ahead: null, behind: null, active: false, status: null, color: "ansi4", child: false, parent: null,
+      changed: null, ahead: null, behind: null, active: false, status: null, color: "ansi4", child: false, linked: false, parent: null,
       group: null, groupColor: null, draggable: true, aside: false,
     },
   ]);
