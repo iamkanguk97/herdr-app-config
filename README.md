@@ -24,7 +24,7 @@
 
 ## Space 그룹
 
-`seasons-lab` 레이아웃에서는 Herdr의 기본 Spaces 목록 대신 `space-groups` mod가 목록을 그립니다.
+`seasons-lab` 레이아웃에서는 Herdr의 기본 Spaces 목록 대신 `space-groups` mod가 목록을 그립니다. Herdr의 기본 Agents 목록은 두지 않았습니다. 에이전트의 상태는 space 이름 앞의 아이콘으로 봅니다.
 
 - **그룹 만들기**: 목록 위의 + 버튼을 누르고 `New group`을 고릅니다. 이름을 쓰고 여섯 가지 색 중 하나를 고릅니다. 나중에 바꾸거나 그룹을 풀려면 그룹 줄을 오른쪽 클릭합니다.
 - **space 넣기**: space를 그룹으로 끌어다 놓습니다. space를 오른쪽 클릭해서 `Add to "그룹 이름"`을 골라도 됩니다.

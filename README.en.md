@@ -24,7 +24,7 @@ My setup for the [Herdr](https://herdr.dev) app. For now it holds two things:
 
 ## Space groups
 
-In the `seasons-lab` layout the `space-groups` mod draws the Spaces list in place of Herdr's own.
+In the `seasons-lab` layout the `space-groups` mod draws the Spaces list in place of Herdr's own. The layout has no Agents list: the icon before a space's name shows what its agents are doing.
 
 - **Make a group**: click + above the list and choose `New group`. Type a name and pick one of six colors. To change them later, or to ungroup, right-click the group's row.
 - **Add a space**: drag it onto the group, or right-click it and choose `Add to "group name"`.
