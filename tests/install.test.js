@@ -65,8 +65,8 @@ const which = (name) =>
   });
 
 const COMMANDS = [
-  "basename", "cat", "cmp", "cp", "curl", "dirname", "find", "grep", "gzip", "head", "mkdir", "mktemp", "mv", "rm", "rmdir",
-  "sed", "sort", "stty", "tar",
+  "basename", "bash", "cat", "cmp", "cp", "curl", "dirname", "find", "grep", "gzip", "head", "mkdir", "mktemp", "mv", "readlink", "rm", "rmdir",
+  "sed", "sh", "sort", "stty", "tar", "tr",
 ].filter(which);
 const JSON_TOOLS = { python3: which("python3"), node: process.execPath, jq: which("jq") };
 const usable = (tool) => Boolean(JSON_TOOLS[tool]) && spawnSync(JSON_TOOLS[tool], ["--version"]).status === 0;
@@ -528,4 +528,107 @@ test("uninstall with nothing installed changes nothing", () => {
   const result = run("uninstall.sh", [], home);
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(tree(home), ["mods/other/main.js"]);
+});
+
+// Claude Code's settings folder in a HOME of its own. What connecting does to it is in usage/connect.test.js.
+const SETTINGS = { statusLine: { type: "command", command: "cat >/dev/null; echo mine", padding: 0 }, theme: "dark" };
+function person(text = `${JSON.stringify(SETTINGS, null, 2)}\n`) {
+  const dir = mkdtempSync(join(work, "person-"));
+  put(dir, { ".claude/settings.json": text });
+  return dir;
+}
+const claude = (dir) => JSON.parse(read(dir, ".claude", "settings.json"));
+
+test("--status-line on connects Claude Code's status line, off gives it back", () => {
+  const home = newHome();
+  const dir = person();
+  const on = run("install.sh", ["--status-line", "on", "--yes"], home, { HOME: dir });
+  assert.equal(on.status, 0, on.stderr);
+  assert.ok(claude(dir).statusLine.command.includes(join(home, "mods/usage/statusline.sh")));
+  assert.ok(!existsSync(join(home, "settings.json")), "it is not an option of the layout");
+  const off = run("install.sh", ["--status-line", "off", "--yes"], home, { HOME: dir });
+  assert.equal(off.status, 0, off.stderr);
+  assert.deepEqual(claude(dir), SETTINGS);
+});
+
+test("uninstall gives Claude Code's status line back", () => {
+  const home = newHome();
+  const dir = person();
+  assert.equal(run("install.sh", ["--status-line", "on", "--season", "winter", "--yes"], home, { HOME: dir }).status, 0);
+  assert.deepEqual(JSON.parse(read(home, "settings.json")), { layouts: { [LAYOUT]: { season: "winter" } } });
+  const result = run("uninstall.sh", [], home, { HOME: dir });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(claude(dir), SETTINGS);
+  assert.deepEqual(tree(home), ["settings.json"]);
+});
+
+test("uninstall goes on when the status line was changed by hand around the script, and says so", () => {
+  const home = newHome();
+  const command = `sh '${home}/mods/usage/statusline.sh' | tee /dev/null`;
+  const dir = person(JSON.stringify({ statusLine: { type: "command", command } }));
+  assert.equal(run("install.sh", ["--yes"], home, { HOME: dir }).status, 0);
+  const result = run("uninstall.sh", [], home, { HOME: dir });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(claude(dir).statusLine.command, command);
+  assert.match(result.stderr, /still names/);
+  assert.deepEqual(tree(home), []);
+});
+
+test("Claude Code settings that cannot be read, or are not there, stop --status-line on before anything is changed", () => {
+  for (const [dir, message] of [[person("{ not json"), /as JSON; nothing was changed/], [mkdtempSync(join(work, "person-")), /no Claude Code settings folder.*; nothing was changed/]]) {
+    const before = tree(dir);
+    const home = newHome();
+    const result = run("install.sh", ["--status-line", "on", "--yes"], home, { HOME: dir });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, message);
+    assert.deepEqual(tree(home), []);
+    assert.deepEqual(tree(dir), before);
+  }
+});
+
+test("without --status-line nothing of Claude Code's is touched, and --yes says how to connect", () => {
+  for (const text of [undefined, "{ not json"]) {
+    const home = newHome();
+    const dir = person(text);
+    const before = read(dir, ".claude", "settings.json");
+    const result = run("install.sh", ["--yes"], home, { HOME: dir });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(read(dir, ".claude", "settings.json"), before);
+    assert.deepEqual(tree(join(dir, ".claude")), ["settings.json"]);
+    assert.equal(result.stdout.includes("install.sh --status-line on"), text === undefined, result.stdout);
+  }
+});
+
+const REAL = [["1. Season", KEY.enter], ["2. Seasonal colors", KEY.enter], ["3. Seasonal effect", KEY.enter], ["4. Finished mark", KEY.enter]];
+const askReal = (steps, home, dir) => inTerminal([BASH, join(CLONE, "install.sh")], steps, home, { HOME: dir });
+
+test("connecting is the last question, and Enter alone leaves Claude Code's settings as they are", { skip: NO_TERMINAL }, () => {
+  const dir = person();
+  const before = read(dir, ".claude", "settings.json");
+  const result = askReal([...REAL, ["5. Claude Code", KEY.enter]], newHome(), dir);
+  assert.equal(result.code, 0, result.out);
+  assert.deepEqual(result.unseen, []);
+  assert.equal(read(dir, ".claude", "settings.json"), before);
+  const shown = result.screen.slice(result.screen.indexOf("5. Claude Code"), result.screen.indexOf("Installed"));
+  assert.match(shown, /~\/\.claude\/settings\.json/);
+  assert.match(shown, /\n {2}on\n❯ off\n/);
+});
+
+test("answering on connects, and it is not asked again once connected", { skip: NO_TERMINAL }, () => {
+  const home = newHome();
+  const dir = person();
+  const first = askReal([...REAL, ["5. Claude Code", KEY.up + KEY.enter]], home, dir);
+  assert.equal(first.code, 0, first.out);
+  assert.ok(claude(dir).statusLine.command.includes(home));
+  assert.ok(!existsSync(join(home, "settings.json")));
+  const second = askReal(REAL, home, dir);
+  assert.equal(second.code, 0, second.out);
+  assert.ok(!second.screen.includes("5. "), second.screen);
+  assert.ok(claude(dir).statusLine.command.includes(home));
+});
+
+test("without Claude Code there is no question about it", { skip: NO_TERMINAL }, () => {
+  const result = askReal(REAL, newHome(), mkdtempSync(join(work, "person-")));
+  assert.equal(result.code, 0, result.out);
+  assert.ok(!result.screen.includes("5. "), result.screen);
 });
