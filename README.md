@@ -2,10 +2,11 @@
 
 [English](README.en.md)
 
-[Herdr](https://herdr.dev) 앱을 제 취향대로 꾸미는 설정입니다. 지금은 두 가지 기능이 들어 있습니다.
+[Herdr](https://herdr.dev) 앱을 제 취향대로 꾸미는 설정입니다. 지금은 세 가지 기능이 들어 있습니다.
 
 - **계절**: 계절에 따라 창의 색이 바뀌고 벚꽃잎, 반딧불이, 단풍잎, 눈이 창 위에 떠다닙니다.
 - **Space 그룹**: 사이드바의 space를 이름과 색이 있는 그룹으로 묶습니다.
+- **사용량**: Claude Code의 한도를 얼마나 썼는지 사이드바 아래에 보여 줍니다.
 
 > 아직 만드는 중입니다. 창 배치, 패널, 키는 앞으로 추가합니다. 지금 들어 있는 `seasons-lab`은 이 기능들을 써 보기 위한 임시 레이아웃이고, 계절 테마의 색은 초안입니다.
 
@@ -49,6 +50,26 @@
 | `Set default folder…` | 기본 폴더를 정합니다. 정한 폴더는 `New space` 옆에 보입니다 |
 
 이 메뉴로 만든 새 space는 목록 맨 끝에 들어갑니다. worktree에서 연 space만 원래 저장소의 space 아래로 갑니다. 그룹 줄을 오른쪽 클릭해서 고른 `New space`도 같은 기본 폴더에서 엽니다. 다른 컴퓨터의 그룹이면 그 컴퓨터에 만들고 기본 폴더는 쓰지 않습니다. `cmd-n`은 Herdr의 기본 동작 그대로라서 기본 폴더를 쓰지 않습니다.
+
+## 사용량
+
+`seasons-lab` 레이아웃에서는 `usage` mod가 Spaces 목록 아래에 Claude Code의 한도를 보여 줍니다. 한도마다 이름, 막대, 쓴 비율, 초기화까지 남은 시간이 한 줄에 나옵니다.
+
+- **한도**: `5h`는 5시간 한도, `Week`는 일주일 한도, `Fable`은 Fable 모델에만 걸리는 일주일 한도입니다. 계정에 없는 한도는 나오지 않습니다.
+- **세로선**: 막대 위의 세로선은 한도의 기간이 얼마나 지났는지 나타냅니다. 막대가 세로선보다 길면 지난 시간에 비해 많이 쓴 것입니다.
+- **색**: 막대와 비율은 75%부터 노란색, 90%부터 빨간색입니다. 다 쓰면 `Claude Code` 옆에 `5h used up`처럼 나옵니다.
+- **갱신 시각**: 오른쪽 위의 `2m ago`는 값이 2분 전 것이라는 뜻입니다. 10분이 지나면 이 글자가 노란색으로 바뀌고 값이 흐려집니다.
+- **자세히 보기**: 줄에 마우스를 올리면 초기화 시각과 지난 기간의 비율도 나옵니다.
+- **좁힌 사이드바**: 폭이 160px보다 좁으면 아이콘과 `5h` 비율만 나옵니다. 다른 한도가 90% 이상이면 아이콘에 빨간 점이 붙습니다.
+
+### 값을 가져오는 곳
+
+값은 Claude Code의 상태 줄 도구인 [ccstatusline](https://github.com/sirmalloc/ccstatusline)이 Anthropic 서버에서 받아 둔 것입니다. `usage` mod는 `~/.cache/ccstatusline/usage-<16자리>.json`을 30초마다 읽기만 합니다. ccstatusline 2.2.34에서 확인했습니다.
+
+1. Claude Code의 상태 줄에 ccstatusline을 씁니다.
+2. `npx ccstatusline`을 실행해서 상태 줄에 `Weekly Fable Usage` 항목을 넣습니다. 이 항목이 없으면 ccstatusline이 파일을 드물게 갱신해서 값이 자주 흐려집니다.
+
+ccstatusline은 Claude Code가 상태 줄을 그릴 때만 파일을 갱신합니다. 그래서 Claude Code를 10분 넘게 쓰지 않아도 값이 흐려집니다.
 
 ## 설치
 
@@ -142,6 +163,7 @@ curl -fsSL https://raw.githubusercontent.com/iamkanguk97/herdr-app-config/main/u
 npm test                       # Node 22 이상. 설치 화면 테스트는 python3가 없으면 건너뜁니다
 herdr-app check mods/seasons
 herdr-app check mods/space-groups
+herdr-app check mods/usage
 ./install.sh --yes             # 고친 파일을 Herdr 홈에 반영
 ```
 
@@ -161,6 +183,9 @@ herdr-app check mods/space-groups
 | `mods/space-groups/finished.js` | 끝난 것을 언제 봤는지 기억하고 회색 체크 배지를 언제까지 보일지 정합니다 |
 | `mods/space-groups/rows.js`, `view.js`, `menu.js`, `fold.js`, `colors.js` | 목록의 줄, 표시, 메뉴, 접힘, 색을 정합니다 |
 | `mods/space-groups/main.js` | 위의 것들을 Herdr에 연결하고 목록을 그립니다 |
+| `mods/usage/claude.js` | ccstatusline의 파일을 한도 목록으로 바꿉니다. 파일의 모양은 여기서만 다룹니다 |
+| `mods/usage/limits.js`, `words.js`, `view.js` | 한도의 단계, 글자, 상태마다 보일 값과 블록의 높이를 정합니다 |
+| `mods/usage/main.js` | 파일을 읽고 한도를 그립니다 |
 
 - 움직임은 Herdr의 native 모션(`transition`, `loop`, `spin`)이 맡습니다. mod는 입자가 바뀔 때만, 약 1.5초마다 다시 그립니다.
 - 현재 계절은 다른 mod가 `shared("seasons.current")`로 읽을 수 있습니다.
@@ -170,7 +195,8 @@ herdr-app check mods/space-groups
 - 코드는 Herdr가 제공하는 문서(`AGENTS.md`, `herdr.d.ts`, `gpui-kit.d.ts`)를 보고 새로 썼습니다.
 - 창 전체 위에 효과를 띄우는 아이디어는 [speardragon/herdr-app-config](https://github.com/speardragon/herdr-app-config)에서 얻었습니다. 크기가 0인 floating block에서 입자를 넘치게 그리고, `window.json`에서 창 크기를 읽는 방법입니다.
 - Space 그룹은 Chrome의 탭 그룹에서 아이디어를 얻었습니다. 목록의 모양과 동작은 Herdr의 기본 Spaces 목록을 따랐습니다. 동작을 확인하려고 기본 mod의 코드 일부를 읽었지만 복사하지는 않았습니다.
-- 입자 모양과 아이콘(SVG)은 이 저장소를 위해 직접 그렸습니다.
+- `usage` mod가 읽는 파일의 모양은 ccstatusline의 코드를 읽고 알아냈습니다. 코드를 복사하지는 않았습니다.
+- 입자 모양과 아이콘(SVG)은 이 저장소를 위해 직접 그렸습니다. Claude Code 아이콘만 Herdr에 들어 있는 것을 씁니다.
 
 ## 라이선스
 

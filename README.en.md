@@ -2,10 +2,11 @@
 
 [한국어](README.md)
 
-My setup for the [Herdr](https://herdr.dev) app. For now it holds two things:
+My setup for the [Herdr](https://herdr.dev) app. For now it holds three things:
 
 - **Seasons**: the window's colors follow the season, and cherry petals, fireflies, maple leaves or snow drift over the window.
 - **Space groups**: the sidebar's spaces go in groups with a name and a color.
+- **Usage**: how much of Claude Code's plan limits you have used, at the bottom of the sidebar.
 
 > Work in progress. A window layout, panels and keys come later. `seasons-lab` is a temporary layout for trying these, and the seasonal theme colors are a first draft.
 
@@ -49,6 +50,26 @@ Choose from the + menu. Right-clicking an empty part of the list opens the same 
 | `Set default folder…` | sets the default folder, which is then shown beside `New space` |
 
 A new space made here goes at the end of the list, except one in a worktree, which goes under its main checkout's space. `New space` on a group's row opens in the same default folder. In a group on another computer it is made on that computer, without the default folder. `cmd-n` is still Herdr's own command and does not use the default folder.
+
+## Usage
+
+In the `seasons-lab` layout the `usage` mod shows Claude Code's plan limits under the Spaces list. Each limit is one line: its name, a bar, the share used and the time left until it resets.
+
+- **Limits**: `5h` is the five-hour limit, `Week` the weekly one, and `Fable` the weekly limit for the Fable model alone. A limit your account does not have is not shown.
+- **Tick**: the vertical line on a bar marks how much of the limit's period has gone by. A bar that reaches past it means you have used more than the time gone by would suggest.
+- **Colors**: the bar and the share turn yellow at 75% and red at 90%. When a limit is used up, `5h used up` or the like appears beside `Claude Code`.
+- **Refresh time**: `2m ago` at the top right means the values are two minutes old. After 10 minutes it turns yellow and the values fade.
+- **Details**: point at a line to see when the limit resets and how much of its period has gone by.
+- **Narrow sidebar**: below 160 px only the icon and the `5h` share are left. A red dot on the icon means another limit is at 90% or more.
+
+### Where the values come from
+
+[ccstatusline](https://github.com/sirmalloc/ccstatusline), a status line for Claude Code, gets them from Anthropic's server and keeps them in a file. The `usage` mod only reads that file, `~/.cache/ccstatusline/usage-<16 characters>.json`, every 30 seconds. Checked with ccstatusline 2.2.34.
+
+1. Use ccstatusline as Claude Code's status line.
+2. Run `npx ccstatusline` and add the `Weekly Fable Usage` item to the status line. Without it ccstatusline rarely refreshes the file, and the values are often faded.
+
+ccstatusline refreshes the file only when Claude Code draws its status line, so the values also fade when you have not used Claude Code for 10 minutes.
 
 ## Install
 
@@ -142,6 +163,7 @@ It removes only the files listed in `.herdr-app-config.files`, after switching t
 npm test                       # Node 22 or later; the install-screen tests are skipped without python3
 herdr-app check mods/seasons
 herdr-app check mods/space-groups
+herdr-app check mods/usage
 ./install.sh --yes             # copy your edits into the Herdr home
 ```
 
@@ -161,6 +183,9 @@ herdr-app check mods/space-groups
 | `mods/space-groups/finished.js` | remembers when you saw that an agent finished, and decides how long the gray badge shows |
 | `mods/space-groups/rows.js`, `view.js`, `menu.js`, `fold.js`, `colors.js` | the list's rows, how they look, menus, folding and colors |
 | `mods/space-groups/main.js` | connects these to Herdr and draws the list |
+| `mods/usage/claude.js` | turns ccstatusline's file into a list of limits; nothing else knows the file's shape |
+| `mods/usage/limits.js`, `words.js`, `view.js` | decide each limit's level, the texts, what each state shows and the block's height |
+| `mods/usage/main.js` | reads the file and draws the limits |
 
 - Herdr's native motion (`transition`, `loop`, `spin`) moves the particles. The mod renders only when particles change, about every 1.5 seconds.
 - Other mods can read the current season with `shared("seasons.current")`.
@@ -170,7 +195,8 @@ herdr-app check mods/space-groups
 - The code was written from the documentation Herdr provides (`AGENTS.md`, `herdr.d.ts`, `gpui-kit.d.ts`).
 - The idea of drawing effects over the whole window comes from [speardragon/herdr-app-config](https://github.com/speardragon/herdr-app-config): a floating block of no size whose particles overflow it, and the window size read from `window.json`.
 - Space groups take their idea from Chrome's tab groups. The list looks and behaves like Herdr's own Spaces list; parts of that mod's code were read to check how it behaves, and none was copied.
-- The particle shapes and icons (SVG) were drawn for this repository.
+- The shape of the file the `usage` mod reads was learned from ccstatusline's code. None of that code was copied.
+- The particle shapes and icons (SVG) were drawn for this repository, except the Claude Code icon, which is the one that comes with Herdr.
 
 ## License
 
