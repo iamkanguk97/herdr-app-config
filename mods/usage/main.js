@@ -1,7 +1,7 @@
 import { View, div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, settings, window, layout, props, home, exec, readTextFile, run, checking } from "herdr";
-import { CLAUDE, newest, readLimits } from "./claude.js";
+import { CLAUDE, newest, readLimits, merge } from "./claude.js";
 import {
   present, isRail, showsLeft, blockHeight, pxOf, HEADER_H, NAME_H, ROW_H, MESSAGE_H, BOTTOM, AGENT_GAP, RAIL_PAD, RAIL_GAP,
 } from "./view.js";
@@ -18,28 +18,29 @@ const SHARE_COLORS = { calm: "foreground", high: "working", critical: "blocked" 
 const BAR_COLORS = { calm: "muted", high: "working", critical: "blocked" };
 
 // Mods cannot ask for a file's time, and the values carry none.
-const LIST = 'for f in "$1"/usage-*.json; do [ -f "$f" ] && echo "$(date -r "$f" +%s) $f"; done; true';
+const LIST = 'for f in "$(ls -t "$1"/claude-*.json 2>/dev/null | head -n 1)" "$2"/usage-*.json; do [ -f "$f" ] && echo "$(date -r "$f" +%s) $f"; done; true';
 
-const without = (problem) => ({ ...CLAUDE, at: null, limits: [], problem });
+const claude = (limits, problem = null) => ({ ...CLAUDE, limits, problem });
 
-// A read that fails says nothing new, so the last values stay and grow old.
+// What cannot be read says nothing new, so the last values stand in for it and grow old.
 async function readClaude(last) {
   try {
-    const { code, stdout } = await exec("sh", ["-c", LIST, "sh", `${home()}/.cache/ccstatusline`]);
+    const cache = `${home()}/.cache`;
+    const { code, stdout } = await exec("sh", ["-c", LIST, "sh", `${cache}/herdr-app-config`, `${cache}/ccstatusline`]);
     if (code !== 0) throw new Error(`the listing ended with ${code}`);
-    const file = newest(stdout);
-    if (!file) return without("missing");
-    const limits = readLimits((await readTextFile(file.path)) ?? "");
-    if (limits) return { ...CLAUDE, at: file.at, limits, problem: null };
+    const read = await Promise.all(newest(stdout).map(async (file) => readLimits(file, (await readTextFile(file.path)) ?? "")));
+    if (!read.includes(null)) return claude(merge(read.flat()));
+    const known = merge([...read.filter(Boolean).flat(), ...last.limits]);
+    if (known.length > 0) return claude(known);
   } catch {
     // The same as a file that cannot be read.
   }
-  return last.problem === null ? last : without("unreadable");
+  return last.limits.length > 0 ? last : claude([], "unreadable");
 }
 
 export default class Usage extends View {
   init(_props, cx) {
-    this.claude = without("loading");
+    this.claude = claude([], "loading");
     this.width = null;
     this.drawn = null;
     this.reading = false;
@@ -111,7 +112,8 @@ export default class Usage extends View {
         this.width = size.width;
         cx.notify();
       })
-      .children(isRail(this.width, zoom) ? [rail(t, view)] : [header(t, view), list(t, view, showsLeft(this.width, zoom))]);
+      .when(view.agents.length > 0, (el) => el
+        .children(isRail(this.width, zoom) ? [rail(t, view)] : [header(t, view), list(t, view, showsLeft(this.width, zoom))]));
   }
 }
 
@@ -139,7 +141,7 @@ function nameLine(t, agent) {
 function limitRow(t, agent, row, withLeft) {
   return h_flex().id(`limit:${agent.id}:${row.label}`).h(ROW_H).flex_none().px(INSET).gap(8).items_center().rounded(4).text_size(12)
     .hover((s) => s.bg(t.hover))
-    .when(agent.stale, (el) => el.opacity(OLD_OPACITY))
+    .when(row.stale, (el) => el.opacity(OLD_OPACITY))
     .when(row.hover !== null, (el) => el.tooltip(row.hover))
     .child(div().w(34).flex_none().text_color(t.muted).child(row.label))
     .child(div().relative().flex_1().min_w(0).h(4).rounded(2).bg(t.input)
@@ -152,13 +154,13 @@ function limitRow(t, agent, row, withLeft) {
 
 function rail(t, view) {
   return v_flex().py(RAIL_PAD).gap(RAIL_GAP).items_center().children(view.agents.map((agent) => {
-    const { pct, label, dot, hover } = agent.rail;
+    const { pct, label, stale, dot, hover } = agent.rail;
     return v_flex().id(`rail:${agent.id}`).items_center().gap(3).text_size(11).line_height("13px")
       .tooltip(hover)
       .child(div().relative().size(20).child(image(agent.icon).size(20))
         .when(dot, (el) => el.child(div().id(`dot:${agent.id}`).absolute().top(-1 - DOT_RING).right(-4 - DOT_RING)
           .size(DOT + 2 * DOT_RING).rounded_full().border(DOT_RING).border_color(t.chrome).bg(t.blocked))))
-      .child(div().text_color(shareColor(t, agent.rail)).when(agent.stale, (el) => el.opacity(OLD_OPACITY)).child(pct))
+      .child(div().text_color(shareColor(t, agent.rail)).when(stale, (el) => el.opacity(OLD_OPACITY)).child(pct))
       .when(label !== null, (el) => el.child(div().text_color(t.muted).child(label)));
   }));
 }

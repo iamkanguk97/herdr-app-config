@@ -42,3 +42,10 @@ test("hovering a limit that has reset says that the new values are still to come
   assert.equal(limitHover("Claude Code", five(93, -2 * MINUTE), NOW), "Claude Code · 5h\nReset 2m ago, waiting for new values");
   assert.equal(limitHover("Claude Code", five(93, 0), NOW), "Claude Code · 5h\nReset just now, waiting for new values");
 });
+
+test("hovering an old limit says how old it is", () => {
+  const old = { ...week(64), at: NOW - 38 * MINUTE };
+  assert.equal(limitHover("Claude Code", old, NOW, true).split("\n").at(-1), "Updated 38m ago");
+  assert.equal(limitHover("Claude Code", { ...five(93, -DAY), at: NOW - 2 * DAY }, NOW, true), "Claude Code · 5h\nReset 1d ago, waiting for new values\nUpdated 2d ago");
+  assert.doesNotMatch(limitHover("Claude Code", old, NOW), /Updated/);
+});

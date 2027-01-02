@@ -1,34 +1,49 @@
 // No herdr import: tests run this file under plain Node.
-// The file belongs to ccstatusline, so only this file knows its shape and any of it can be missing.
+// The values belong to Claude Code and ccstatusline, so only this file knows their shapes and any of them can be missing.
 
 const HOUR = 3_600_000;
 const WEEK = 7 * 24 * HOUR;
 
 const LIMITS = [
-  { label: "5h", model: null, period: 5 * HOUR, used: "sessionUsage", resetAt: "sessionResetAt" },
-  { label: "Week", model: null, period: WEEK, used: "weeklyUsage", resetAt: "weeklyResetAt" },
-  { label: "Fable", model: "Fable", period: WEEK, used: "fableUsage", resetAt: "fableResetAt" },
+  { label: "5h", model: null, period: 5 * HOUR },
+  { label: "Week", model: null, period: WEEK },
+  { label: "Fable", model: "Fable", period: WEEK },
 ];
 
 export const CLAUDE = { id: "claude", name: "Claude Code", icon: "icons/claude.svg", labels: LIMITS.map((limit) => limit.label) };
 
-// ccstatusline names the file after a hash of Claude Code's settings folder; its other files there hold no limits.
-const ACCOUNT_FILE = /^(\d+) (.*\/usage-[0-9a-f]{16}\.json)$/;
+const fromSeconds = (value) => (Number.isFinite(value) ? value * 1000 : null);
+const fromText = (value) => (typeof value === "string" ? Date.parse(value) : null);
+const passed = (limit) => [limit?.used_percentage, fromSeconds(limit?.resets_at)];
 
-// stdout: a line "<seconds> <path>" per file.
+// `values`: a limit's label -> [share used, reset time], as far as the file has them.
+const KINDS = [
+  {
+    // What Claude Code passes to its status line command, kept by statusline.sh: a file per session.
+    name: /\/\.cache\/herdr-app-config\/claude-[0-9A-Za-z_-]+\.json$/,
+    values: ({ rate_limits: limits }) => ({ "5h": passed(limits?.five_hour), Week: passed(limits?.seven_day) }),
+  },
+  {
+    // ccstatusline names its file after a hash of Claude Code's settings folder; its other files there hold no limits.
+    name: /\/\.cache\/ccstatusline\/usage-[0-9a-f]{16}\.json$/,
+    values: (file) => ({
+      "5h": [file.sessionUsage, fromText(file.sessionResetAt)],
+      Week: [file.weeklyUsage, fromText(file.weeklyResetAt)],
+      Fable: [file.fableUsage, fromText(file.fableResetAt)],
+    }),
+  },
+];
+
+// stdout: a line "<seconds> <path>" per file. Gives the newest file of each kind.
 export function newest(stdout) {
-  const files = stdout.split("\n").map((line) => line.match(ACCOUNT_FILE)).filter(Boolean)
+  const files = stdout.split("\n").map((line) => line.match(/^(\d+) (.+)$/)).filter(Boolean)
     .map(([, seconds, path]) => ({ path, at: Number(seconds) * 1000 }));
-  return files.reduce((best, file) => (best === null || file.at > best.at ? file : best), null);
+  return KINDS.map(({ name }) => files.filter((file) => name.test(file.path)).sort((a, b) => b.at - a.at)[0]).filter(Boolean);
 }
 
-function timeOf(value) {
-  const at = typeof value === "string" ? Date.parse(value) : Number.NaN;
-  return Number.isNaN(at) ? null : at;
-}
-
-// null: the text is not what ccstatusline writes, as when it is read halfway through a write.
-export function readLimits(text) {
+// Each limit takes the file's time as `at`. null: the text is not what belongs in such a file, as when it is
+// read halfway through a write.
+export function readLimits({ path, at }, text) {
   let file;
   try {
     file = JSON.parse(text);
@@ -36,11 +51,15 @@ export function readLimits(text) {
     return null;
   }
   if (!file || typeof file !== "object" || Array.isArray(file)) return null;
-  return LIMITS.filter((limit) => Number.isFinite(file[limit.used])).map(({ label, model, period, used, resetAt }) => ({
-    label,
-    model,
-    used: Math.floor(Math.min(100, Math.max(0, file[used]))),
-    resetAt: timeOf(file[resetAt]),
-    period,
-  }));
+  const values = KINDS.find(({ name }) => name.test(path)).values(file);
+  return LIMITS.filter(({ label }) => Number.isFinite(values[label]?.[0])).map((limit) => {
+    const [used, resetAt] = values[limit.label];
+    return { ...limit, used: Math.floor(Math.min(100, Math.max(0, used))), resetAt: Number.isFinite(resetAt) ? resetAt : null, at };
+  });
+}
+
+// The newest of each limit, in the order they are shown.
+export function merge(limits) {
+  const newestFirst = [...limits].sort((a, b) => b.at - a.at);
+  return LIMITS.map(({ label }) => newestFirst.find((limit) => limit.label === label)).filter(Boolean);
 }

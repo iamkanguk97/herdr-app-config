@@ -2,11 +2,17 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mount, arg, below, texts } from "../fake/usage.js";
 import { host, reset } from "../fake/herdr.js";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { HOUR, MINUTE, DAY } from "./fixtures.js";
 
 const DIR = "/home/me/.cache/ccstatusline";
 const FILE = `${DIR}/usage-00000000000000aa.json`;
 const OTHER = `${DIR}/usage-00000000000000bb.json`;
+const OURS = "/home/me/.cache/herdr-app-config";
+const SESSION = `${OURS}/claude-1f0c2a9e-aaaa.json`;
 const ok = (stdout) => ({ code: 0, stdout, stderr: "" });
 const iso = (left) => new Date(Date.now() + left).toISOString();
 
@@ -15,6 +21,15 @@ const usage = (more = {}) => JSON.stringify({
   weeklyUsage: 64, weeklyResetAt: iso(3 * DAY + 6 * HOUR),
   fableUsage: 78, fableResetAt: iso(3 * DAY + 6 * HOUR),
   ...more,
+});
+
+// As statusline.sh keeps it.
+const passed = (five, week) => JSON.stringify({
+  spent: 2300,
+  rate_limits: {
+    five_hour: { used_percentage: five, resets_at: Math.floor((Date.now() + 2 * HOUR + 41 * MINUTE + 1000) / 1000) },
+    seven_day: { used_percentage: week, resets_at: Math.floor((Date.now() + 3 * DAY + 6 * HOUR + 1000) / 1000) },
+  },
 });
 
 // files: path -> [text, age in ms]
@@ -52,14 +67,42 @@ test("the block says Loading until the file is read, then shows its limits", asy
     ["Usage", "2m ago", "Claude Code", "5h", "32%", "2h 41m", "Week", "64%", "3d 6h", "Fable", "78%", "3d 6h"]);
 });
 
-test("ccstatusline's folder is only listed and its newest account file read", async () => {
+test("the two folders are only listed and ccstatusline's newest account file read", async () => {
   scene({ [FILE]: [usage({ sessionUsage: 1 }), HOUR], [OTHER]: [usage({ sessionUsage: 2 }), MINUTE], [`${DIR}/usage-account.json`]: ["{}", 0] });
   const view = mount();
   await view.advance(0);
   assert.equal(rowTexts(view, "5h")[1], "2%");
   assert.equal(host.execs.length, 1);
-  const [command, [flag, , , folder]] = host.execs[0];
-  assert.deepEqual([command, flag, folder], ["sh", "-c", DIR]);
+  const [command, [flag, , , ...folders]] = host.execs[0];
+  assert.deepEqual([command, flag, folders], ["sh", "-c", [OURS, DIR]]);
+});
+
+test("the listing names the newest session's file and ccstatusline's files, with their times", async () => {
+  scene();
+  mount();
+  const [, args] = host.execs[0];
+  const home = mkdtempSync(join(tmpdir(), "herdr usage-"));
+  try {
+    const list = () => spawnSync("sh", args.map((part) => part.replace("/home/me", home)), { encoding: "utf8" });
+    assert.deepEqual([list().status, list().stdout], [0, ""]);
+    const age = (path, seconds) => {
+      mkdirSync(join(home, path, ".."), { recursive: true });
+      writeFileSync(join(home, path), "{}");
+      utimesSync(join(home, path), seconds, seconds);
+    };
+    age(".cache/herdr-app-config/claude-b.json", 1_798_779_200);
+    age(".cache/herdr-app-config/claude-a.json", 1_798_779_100);
+    assert.equal(list().stdout, `1798779200 ${home}/.cache/herdr-app-config/claude-b.json\n`);
+    age(".cache/ccstatusline/usage-00000000000000aa.json", 1_798_779_000);
+    const result = list();
+    assert.equal(result.status, 0);
+    assert.deepEqual(result.stdout.trim().split("\n"), [
+      `1798779200 ${home}/.cache/herdr-app-config/claude-b.json`,
+      `1798779000 ${home}/.cache/ccstatusline/usage-00000000000000aa.json`,
+    ]);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 });
 
 test("a level colors the bar and the share, and the time left stands out when critical", async () => {
@@ -150,16 +193,66 @@ test("a listing that is stopped halfway leaves the last values", async () => {
   assert.deepEqual(rowTexts(view, "5h"), ["5h", "32%", "2h 40m"]);
 });
 
-test("without values the block says why", async () => {
-  const said = async (files) => {
+test("what Claude Code passed stands without ccstatusline", async () => {
+  scene({ [SESSION]: [passed(12, 34), MINUTE] });
+  const view = mount();
+  await view.advance(0);
+  assert.deepEqual(texts(view.tree()), ["Usage", "1m ago", "Claude Code", "5h", "12%", "2h 41m", "Week", "34%", "3d 6h"]);
+});
+
+test("with both, each limit is the newer one, and only an old one is dimmed", async () => {
+  scene({ [SESSION]: [passed(12, 34), MINUTE], [FILE]: [usage(), 38 * MINUTE] });
+  const view = mount();
+  await view.advance(0);
+  assert.deepEqual(["5h", "Week", "Fable"].map((label) => rowTexts(view, label)[1]), ["12%", "34%", "78%"]);
+  const dimmed = () => ["5h", "Week", "Fable"].map((label) => arg(view.find(`limit:claude:${label}`), "opacity"));
+  assert.deepEqual(dimmed(), [undefined, undefined, 0.5]);
+  assert.equal(colorOf(view.tree(), "1m ago"), "<muted>");
+  put({ [SESSION]: [passed(12, 34), MINUTE], [FILE]: [usage(), 0] });
+  await view.advance(30_000);
+  assert.deepEqual(["5h", "Week", "Fable"].map((label) => rowTexts(view, label)[1]), ["32%", "64%", "78%"]);
+  assert.deepEqual(dimmed(), [undefined, undefined, undefined]);
+});
+
+test("one file that cannot be read costs none of the values known before", async () => {
+  scene({ [SESSION]: [passed(12, 34), MINUTE], [FILE]: [usage(), 2 * MINUTE] });
+  const view = mount();
+  await view.advance(0);
+  put({ [SESSION]: [passed(13, 35), 0], [FILE]: ['{"sessionUsage": 3', 0] });
+  await view.advance(30_000);
+  assert.deepEqual(["5h", "Week", "Fable"].map((label) => rowTexts(view, label)[1]), ["13%", "35%", "78%"]);
+});
+
+test("a limit that the newest files no longer have goes", async () => {
+  scene({ [SESSION]: [passed(12, 34), MINUTE], [FILE]: [usage(), 2 * MINUTE] });
+  const view = mount();
+  await view.advance(0);
+  put({ [SESSION]: [passed(13, 35), 0], [FILE]: [usage({ fableUsage: null }), 0] });
+  await view.advance(30_000);
+  assert.equal(view.find("limit:claude:Fable"), null);
+});
+
+test("without values the block takes no room, until there are some", async () => {
+  for (const files of [{}, { [FILE]: ["{}", 0] }]) {
     scene(files);
     const view = mount();
     await view.advance(0);
-    return texts(view.tree());
-  };
-  assert.deepEqual(await said({}), ["Usage", "Claude Code", "No usage data yet. It comes from ccstatusline."]);
-  assert.deepEqual(await said({ [FILE]: ["{}", 0] }), ["Usage", "Claude Code", "No plan limits to show for this account."]);
-  assert.deepEqual(await said({ [FILE]: ["{", 0] }), ["Usage", "Claude Code", "The usage data could not be read."]);
+    await view.resize(240);
+    assert.deepEqual(texts(view.tree()), []);
+    assert.deepEqual(resizes(), [{ id: "usage", px: 0 }]);
+    host.layout = layoutWith(block(0));
+    put({ [SESSION]: [passed(12, 34), 0] });
+    await view.advance(30_000);
+    assert.equal(rowTexts(view, "5h")[1], "12%");
+    assert.deepEqual(resizes(), [{ id: "usage", px: 0 }, { id: "usage", px: 102 }]);
+  }
+});
+
+test("values that cannot be read are said to be", async () => {
+  scene({ [FILE]: ["{", 0] });
+  const view = mount();
+  await view.advance(0);
+  assert.deepEqual(texts(view.tree()), ["Usage", "Claude Code", "The usage data could not be read."]);
 });
 
 test("a first read that failed gives way to the next one", async () => {

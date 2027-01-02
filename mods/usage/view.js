@@ -1,6 +1,6 @@
 // No herdr import: tests run this file under plain Node.
-// Agent: { id, name, icon, labels, at, limits, problem }, `labels` being the limits to expect,
-// `at` when the values were refreshed (ms or null), `problem` null, "loading", "missing" or "unreadable".
+// Agent: { id, name, icon, labels, limits, problem }, `labels` being the limits to expect,
+// `problem` null, "loading" or "unreadable". Without limits or a problem there is nothing to show of it.
 
 import { levelOf, gone, hasReset, usedUp, railLimit } from "./limits.js";
 import { left, ago, limitHover } from "./words.js";
@@ -11,11 +11,7 @@ export const RAIL_BELOW = 160;
 export const LEFT_FROM = 200;
 const NONE = "–";
 
-const MESSAGES = {
-  missing: "No usage data yet. It comes from ccstatusline.",
-  unreadable: "The usage data could not be read.",
-};
-const NO_LIMITS = "No plan limits to show for this account.";
+const UNREADABLE = "The usage data could not be read.";
 
 export const HEADER_H = 30;
 export const NAME_H = 24;
@@ -44,72 +40,77 @@ function tickAt(limit, now) {
   return share === null ? null : Math.round(share * 100) / 100;
 }
 
-const blankRow = (label) => ({ label, fill: 0, tick: null, pct: NONE, left: NONE, level: null, hover: null });
+const blankRow = (label) => ({ label, fill: 0, tick: null, pct: NONE, left: NONE, level: null, stale: false, since: null, hover: null });
 
 // The file keeps the share from before a reset. Soon after, 0% is right; days later the limit may be in use again.
-function rowOf(agent, limit, now, stale) {
-  const hover = limitHover(agent.name, limit, now);
-  if (hasReset(limit, now)) {
-    return stale ? { ...blankRow(limit.label), hover } : { ...blankRow(limit.label), pct: "0%", level: levelOf(0), hover };
-  }
+function rowOf(agent, limit, now) {
+  const stale = now - limit.at > STALE_AFTER;
+  const row = { ...blankRow(limit.label), stale, since: ago(now - limit.at), hover: limitHover(agent.name, limit, now, stale) };
+  if (hasReset(limit, now)) return stale ? row : { ...row, pct: "0%", level: levelOf(0) };
   return {
-    label: limit.label,
+    ...row,
     fill: limit.used / 100,
     tick: tickAt(limit, now),
     pct: `${limit.used}%`,
     left: limit.resetAt === null ? NONE : left(limit.resetAt - now),
     level: levelOf(limit.used),
-    hover,
   };
+}
+
+function railLine(row, stamp) {
+  const parts = [`${row.label}: ${row.pct}`];
+  if (row.left !== NONE) parts.push(`resets in ${row.left}`);
+  if (row.stale && row.since !== stamp) parts.push(`updated ${row.since}`);
+  return parts.join(", ");
 }
 
 function railOf(agent, rows, message, stamp) {
   const label = railLimit(agent.limits)?.label ?? rows[0]?.label ?? null;
   const shown = rows.find((row) => row.label === label);
-  const lines = agent.limits.length > 0
-    ? [`${agent.name}, ${stamp}`, ...rows.map((row) => `${row.label}: ${row.pct}${row.left === NONE ? "" : `, resets in ${row.left}`}`)]
-    : [agent.name, message ?? stamp];
+  const lines = agent.limits.length > 0 ? [`${agent.name}, ${stamp}`, ...rows.map((row) => railLine(row, stamp))] : [agent.name, message ?? "Loading"];
   return {
     pct: shown?.pct ?? NONE,
     label,
     level: shown?.level ?? null,
+    stale: shown?.stale ?? false,
     dot: rows.some((row) => row !== shown && row.level === "critical"),
     hover: lines.join("\n"),
   };
 }
 
+const refreshedAt = (agent) => Math.max(...agent.limits.map((limit) => limit.at));
+
 function presentAgent(agent, now) {
-  const loading = agent.problem === "loading";
-  const stale = agent.limits.length > 0 && now - agent.at > STALE_AFTER;
-  const rows = loading ? agent.labels.map(blankRow) : agent.limits.map((limit) => rowOf(agent, limit, now, stale));
-  const message = rows.length > 0 ? null : MESSAGES[agent.problem] ?? NO_LIMITS;
+  const rows = agent.problem === "loading" ? agent.labels.map(blankRow) : agent.limits.map((limit) => rowOf(agent, limit, now));
+  const message = agent.problem === "unreadable" ? UNREADABLE : null;
   const full = usedUp(agent.limits, now);
-  const stamp = loading ? "Loading" : ago(now - agent.at);
   return {
     id: agent.id,
     name: agent.name,
     icon: agent.icon,
-    stale,
     status: full ? `${full.label} used up` : null,
     message,
     rows,
-    rail: railOf(agent, rows, message, stamp),
+    rail: railOf(agent, rows, message, ago(now - refreshedAt(agent))),
   };
 }
 
-// One refresh time stands for all agents, so it is the oldest.
+// One refresh time stands for all agents, so it is that of the one least up to date. A limit older than
+// its agent's newest is marked on its own row.
 export function present(agents, now) {
-  const shown = agents.map((agent) => presentAgent(agent, now));
-  const times = agents.filter((agent) => agent.limits.length > 0).map((agent) => agent.at);
+  const times = agents.filter((agent) => agent.limits.length > 0).map(refreshedAt);
+  const at = times.length > 0 ? Math.min(...times) : null;
   const loading = agents.some((agent) => agent.problem === "loading");
   return {
-    stamp: times.length > 0 ? ago(now - Math.min(...times)) : loading ? "Loading" : null,
-    stale: shown.some((agent) => agent.stale),
-    agents: shown,
+    stamp: at !== null ? ago(now - at) : loading ? "Loading" : null,
+    stale: at !== null && now - at > STALE_AFTER,
+    agents: agents.filter((agent) => agent.limits.length > 0 || agent.problem !== null).map((agent) => presentAgent(agent, now)),
   };
 }
 
+// 0 hides the block. Herdr keeps a mod of no height running, unlike one that starts out hidden.
 export function blockHeight(view, rail) {
+  if (view.agents.length === 0) return 0;
   const heights = view.agents.map((agent) =>
     (rail ? RAIL_AGENT_H : NAME_H + (agent.message === null ? agent.rows.length * ROW_H : MESSAGE_H)));
   const inner = heights.reduce((sum, h) => sum + h, 0) + (heights.length - 1) * (rail ? RAIL_GAP : AGENT_GAP);

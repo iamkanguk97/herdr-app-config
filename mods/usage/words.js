@@ -31,14 +31,17 @@ function clock(at, now) {
 
 const periodName = (period) => (period === WEEK ? "the week" : `the ${period / HOUR} hours`);
 
-export function limitHover(agentName, limit, now) {
-  const name = `${agentName} · ${limit.model === null ? limit.label : `Week (${limit.model})`}`;
-  if (hasReset(limit, now)) return `${name}\nReset ${ago(now - limit.resetAt).toLowerCase()}, waiting for new values`;
+export function limitHover(agentName, limit, now, stale = false) {
+  const lines = [`${agentName} · ${limit.model === null ? limit.label : `Week (${limit.model})`}`];
   const share = gone(limit, now);
-  if (share === null) return `${name}\n${limit.used}% used`;
-  return [
-    name,
-    `${limit.used}% used, ${Math.round(share * 100)}% of ${periodName(limit.period)} gone`,
-    `Resets ${clock(limit.resetAt, now)}, in ${left(limit.resetAt - now)}`,
-  ].join("\n");
+  if (hasReset(limit, now)) lines.push(`Reset ${ago(now - limit.resetAt).toLowerCase()}, waiting for new values`);
+  else if (share === null) lines.push(`${limit.used}% used`);
+  else {
+    lines.push(
+      `${limit.used}% used, ${Math.round(share * 100)}% of ${periodName(limit.period)} gone`,
+      `Resets ${clock(limit.resetAt, now)}, in ${left(limit.resetAt - now)}`,
+    );
+  }
+  if (stale) lines.push(`Updated ${ago(now - limit.at)}`);
+  return lines.join("\n");
 }

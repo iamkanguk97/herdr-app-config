@@ -1,6 +1,6 @@
 // No herdr import: tests run this file under plain Node.
-// Limit: { label, model, used, resetAt, period }, `model` being null for a limit on all use,
-// `used` 0 to 100, `resetAt` ms or null, `period` ms.
+// Limit: { label, model, used, resetAt, period, at }, `model` being null for a limit on all use,
+// `used` 0 to 100, `resetAt` ms or null, `period` ms, `at` when it was refreshed (ms).
 
 const HIGH = 75;
 const CRITICAL = 90;
