@@ -115,3 +115,14 @@ export function blockHeight(view, rail) {
   const inner = heights.reduce((sum, h) => sum + h, 0) + (heights.length - 1) * (rail ? RAIL_GAP : AGENT_GAP);
   return rail ? RAIL_PAD + inner + RAIL_PAD : HEADER_H + inner + BOTTOM;
 }
+
+// The mod's own block in the layout, when the layout gives it a height to change.
+export function ownBlock(node, mod) {
+  if (!node || typeof node !== "object") return null;
+  if (node.content?.mod === mod && typeof node.id === "string" && Number.isFinite(node.size?.px)) return node;
+  for (const child of node.children ?? []) {
+    const found = ownBlock(child, mod);
+    if (found) return found;
+  }
+  return null;
+}

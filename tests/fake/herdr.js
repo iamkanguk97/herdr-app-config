@@ -10,6 +10,9 @@ export function reset(options) {
     // Theme colors a test needs as real colors; any other is the placeholder `<name>`.
     theme: {},
     windowJson: JSON.stringify({ bounds: [0, 0, 1512, 949] }),
+    // path -> text, for a test that reads more than window.json; a path not listed is absent.
+    files: null,
+    layout: { theme: null },
     spaces: [],
     agents: [],
     machines: [{ name: null, layout: "ready" }],
@@ -22,6 +25,8 @@ export function reset(options) {
     execs: [],
     // What `herdr-app <args>` answers: an ExecResult, or a throw when it cannot start.
     herdrApp: async () => ({ code: 0, stdout: "{}", stderr: "" }),
+    // What `sh` answers, as herdrApp does for `herdr-app`.
+    sh: async () => ({ code: 0, stdout: "", stderr: "" }),
     runs: [],
     writes: [],
     overlays: [],
@@ -44,7 +49,7 @@ export function reset(options) {
 reset({});
 
 export const layoutOptions = () => host.options;
-export const layout = () => ({ theme: null });
+export const layout = () => host.layout;
 export const shared = (key) => host.shared[key];
 export const setShared = (key, value) => {
   host.shared[key] = value;
@@ -76,7 +81,7 @@ export const pickFolder = (options) => {
 export const home = () => "/home/me";
 export const settings = () => host.settings;
 export const window = () => host.window;
-export const readTextFile = async () => host.windowJson;
+export const readTextFile = async (path) => (host.files ? host.files[path] ?? null : host.windowJson);
 export const appHome = () => "/herdr";
 export const spaces = () => host.spaces;
 export const agents = () => host.agents;
@@ -105,6 +110,7 @@ const CLEAN = { code: 0, stdout: "", stderr: "" };
 export const exec = async (command, args, options) => {
   host.execs.push([command, args, options]);
   if (command === "herdr-app") return host.herdrApp(args);
+  if (command === "sh") return host.sh(args);
   const repo = host.git[options?.cwd];
   const result = typeof repo === "string" || !repo ? repo
     : args.includes("--show-toplevel") ? repo.toplevel : args.includes("--git-common-dir") ? repo.common
