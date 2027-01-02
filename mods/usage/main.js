@@ -1,12 +1,11 @@
 import { View, div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, settings, window, layout, home, exec, readTextFile, run, checking } from "herdr";
+import { theme, settings, window, layout, props, home, exec, readTextFile, run, checking } from "herdr";
 import { CLAUDE, newest, readLimits } from "./claude.js";
 import {
-  present, isRail, showsLeft, blockHeight, ownBlock, HEADER_H, NAME_H, ROW_H, MESSAGE_H, BOTTOM, AGENT_GAP, RAIL_PAD, RAIL_GAP,
+  present, isRail, showsLeft, blockHeight, pxOf, HEADER_H, NAME_H, ROW_H, MESSAGE_H, BOTTOM, AGENT_GAP, RAIL_PAD, RAIL_GAP,
 } from "./view.js";
 
-const MOD = "usage";
 const EVERY = 30_000;
 const OLD_OPACITY = 0.5;
 // Puts the content 16 px from the edge, with the hovered row's background 6 px around it.
@@ -26,7 +25,8 @@ const without = (problem) => ({ ...CLAUDE, at: null, limits: [], problem });
 // A read that fails says nothing new, so the last values stay and grow old.
 async function readClaude(last) {
   try {
-    const { stdout } = await exec("sh", ["-c", LIST, "sh", `${home()}/.cache/ccstatusline`]);
+    const { code, stdout } = await exec("sh", ["-c", LIST, "sh", `${home()}/.cache/ccstatusline`]);
+    if (code !== 0) throw new Error(`the listing ended with ${code}`);
     const file = newest(stdout);
     if (!file) return without("missing");
     const limits = readLimits((await readTextFile(file.path)) ?? "");
@@ -80,18 +80,21 @@ export default class Usage extends View {
     });
   }
 
+  // Only the copy whose layout names its block sets the height: two copies of different widths would
+  // change it in turns without end.
   keepHeight() {
-    if (this.width === null) return;
-    const block = ownBlock(layout(), MOD);
+    const id = props()?.block;
+    if (id === undefined || this.width === null || this.claude.problem === "loading") return;
+    const now = pxOf(layout(), id);
     const px = blockHeight(this.view(), isRail(this.width, settings().zoom));
-    if (!block || block.size.px === px) {
+    if (now === null || now === px) {
       this.asked = null;
       return;
     }
-    const ask = `${block.size.px} to ${px}`;
+    const ask = `${now} to ${px}`;
     if (this.asked === ask) return;
     this.asked = ask;
-    run("layout.resize", { id: block.id, px });
+    run("layout.resize", { id, px });
   }
 
   render(cx) {

@@ -59,7 +59,7 @@
       "divider": { "width": 1, "color": "border" },
       "children": [
         { "id": "spaces", "type": "block", "content": { "mod": "space-groups" } },
-        { "id": "usage", "type": "block", "size": { "px": 122 }, "content": { "mod": "usage" } }
+        { "id": "usage", "type": "block", "size": { "px": 122 }, "content": { "mod": "usage", "props": { "block": "usage" } } }
       ]
     },
     {

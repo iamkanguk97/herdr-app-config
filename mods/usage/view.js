@@ -116,13 +116,13 @@ export function blockHeight(view, rail) {
   return rail ? RAIL_PAD + inner + RAIL_PAD : HEADER_H + inner + BOTTOM;
 }
 
-// The mod's own block in the layout, when the layout gives it a height to change.
-export function ownBlock(node, mod) {
+// The px the layout gives the block, or null when it gives none.
+export function pxOf(node, id) {
   if (!node || typeof node !== "object") return null;
-  if (node.content?.mod === mod && typeof node.id === "string" && Number.isFinite(node.size?.px)) return node;
+  if (node.id === id) return Number.isFinite(node.size?.px) ? node.size.px : null;
   for (const child of node.children ?? []) {
-    const found = ownBlock(child, mod);
-    if (found) return found;
+    const px = pxOf(child, id);
+    if (px !== null) return px;
   }
   return null;
 }

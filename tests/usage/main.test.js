@@ -24,7 +24,8 @@ function put(files) {
   host.sh = async () => ok(listing);
 }
 
-const block = (px) => ({ id: "usage", type: "block", size: { px }, content: { mod: "usage" } });
+const PROPS = { block: "usage" };
+const block = (px) => ({ id: "usage", type: "block", size: { px }, content: { mod: "usage", props: PROPS } });
 const layoutWith = (...blocks) => ({
   id: "root", type: "row", children: [
     { id: "sidebar", type: "column", size: { px: 240 }, children: [{ id: "spaces", type: "block", content: { mod: "space-groups" } }, ...blocks] },
@@ -35,6 +36,7 @@ const layoutWith = (...blocks) => ({
 function scene(files = { [FILE]: [usage(), 2 * MINUTE] }, layout = layoutWith(block(122))) {
   reset({});
   host.layout = layout;
+  host.props = PROPS;
   put(files);
 }
 const resizes = () => host.runs.filter(([name]) => name === "layout.resize").map(([, args]) => args);
@@ -135,6 +137,15 @@ test("a listing that fails leaves the last values", async () => {
   host.sh = async () => {
     throw new Error("no sh");
   };
+  await view.advance(30_000);
+  assert.deepEqual(rowTexts(view, "5h"), ["5h", "32%", "2h 40m"]);
+});
+
+test("a listing that is stopped halfway leaves the last values", async () => {
+  scene();
+  const view = mount();
+  await view.advance(0);
+  host.sh = async () => ({ code: 137, stdout: "", stderr: "" });
   await view.advance(30_000);
   assert.deepEqual(rowTexts(view, "5h"), ["5h", "32%", "2h 40m"]);
 });
@@ -264,6 +275,31 @@ test("the width is measured before zoom", async () => {
   await view.advance(0);
   await view.resize(225);
   assert.deepEqual(resizes(), [{ id: "usage", px: 72 }]);
+});
+
+test("a copy that is not the layout's block leaves that block's height alone", async () => {
+  scene();
+  host.props = undefined;
+  const view = mount();
+  await view.advance(0);
+  await view.resize(150);
+  assert.deepEqual(resizes(), []);
+});
+
+test("the height is not touched before the limits are known", async () => {
+  scene({ [FILE]: [usage({ fableUsage: null }), 0] }, layoutWith(block(102)));
+  const listing = host.sh;
+  let answer;
+  host.sh = () => new Promise((resolve) => {
+    answer = resolve;
+  });
+  const view = mount();
+  await view.resize(240);
+  assert.deepEqual(resizes(), []);
+  answer(await listing());
+  await view.advance(0);
+  assert.deepEqual(rowTexts(view, "Week"), ["Week", "64%", "3d 6h"]);
+  assert.deepEqual(resizes(), []);
 });
 
 test("a block the layout gives no height of its own is left alone", async () => {

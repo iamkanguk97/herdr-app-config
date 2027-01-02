@@ -60,7 +60,7 @@ In the `seasons-lab` layout the `usage` mod shows Claude Code's plan limits unde
 - **Colors**: the bar and the share turn yellow at 75% and red at 90%. When a limit is used up, `5h used up` or the like appears beside `Claude Code`.
 - **Refresh time**: `2m ago` at the top right means the values are two minutes old. After 10 minutes it turns yellow and the values fade.
 - **Details**: point at a line to see when the limit resets and how much of its period has gone by.
-- **Narrow sidebar**: below 160 px only the icon and the `5h` share are left. A red dot on the icon means another limit is at 90% or more.
+- **Narrow sidebar**: below 200 px the time left goes, and below 160 px only the icon and the `5h` share are left. A red dot on the icon means another limit is at 90% or more. While the sidebar is hidden, so is the usage.
 
 ### Where the values come from
 
@@ -69,7 +69,7 @@ In the `seasons-lab` layout the `usage` mod shows Claude Code's plan limits unde
 1. Use ccstatusline as Claude Code's status line.
 2. Run `npx ccstatusline` and add the `Weekly Fable Usage` item to the status line. Without it ccstatusline rarely refreshes the file, and the values are often faded.
 
-ccstatusline refreshes the file only when Claude Code draws its status line, so the values also fade when you have not used Claude Code for 10 minutes.
+ccstatusline refreshes the file only when Claude Code draws its status line, so the values also fade when you have not used Claude Code for 10 minutes. If you use several Claude Code settings folders (`CLAUDE_CONFIG_DIR`), the one refreshed last is shown.
 
 ## Install
 
