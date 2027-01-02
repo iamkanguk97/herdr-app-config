@@ -18,7 +18,7 @@ const SHARE_COLORS = { calm: "foreground", high: "working", critical: "blocked" 
 const BAR_COLORS = { calm: "muted", high: "working", critical: "blocked" };
 
 // Mods cannot ask for a file's time, and the values carry none.
-const LIST = 'for f in "$(ls -t "$1"/claude-*.json 2>/dev/null | head -n 1)" "$2"/usage-*.json; do [ -f "$f" ] && echo "$(date -r "$f" +%s) $f"; done; true';
+const LIST = 'ls -t "$1"/claude-*.json 2>/dev/null | head -n 5 | { cat; ls "$2"/usage-*.json 2>/dev/null; } | while IFS= read -r f; do echo "$(date -r "$f" +%s) $f"; done';
 
 const claude = (limits, problem = null) => ({ ...CLAUDE, limits, problem });
 

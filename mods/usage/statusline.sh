@@ -3,11 +3,10 @@
 # passes on what Claude Code sends, and keeps the plan limits in it for the usage mod.
 
 export LC_ALL=C
-# The next command may end without reading everything; the limits are still worth keeping.
-trap '' PIPE
 
 input=$(cat)
-# In a shell of its own: what bash cannot write stays in its buffer and would turn up in the next output.
+# In a shell of its own, because the next command may end without reading: that would end this script too,
+# or leave the text in bash's buffer to turn up in the next output.
 (printf '%s\n' "$input") 2>/dev/null
 
 line=$(printf '%s' "$input" | tr '\n' ' ')
@@ -27,6 +26,12 @@ case "$(cat "$file" 2>/dev/null)" in "{\"spent\":$spent,"*) exit 0 ;; esac
 
 mkdir -p "$dir" 2>/dev/null || exit 0
 new="$file.$$"
-if printf '{"spent":%s,"rate_limits":%s}\n' "${spent:-null}" "$limits" 2>/dev/null >"$new"; then mv -f "$new" "$file"; fi
+if printf '{"spent":%s,"rate_limits":%s}\n' "${spent:-null}" "$limits" 2>/dev/null >"$new"; then
+  # A session without a file may have been idle for hours, so its limits are as old as its conversation.
+  # A new session has no conversation yet, and limits that Claude Code asked for when it started.
+  transcript=$(find_one '"transcript_path" *: *"([^"\\]+)"')
+  if [ ! -f "$file" ] && [ -f "$transcript" ]; then touch -r "$transcript" "$new"; fi
+  mv -f "$new" "$file"
+fi
 find "$dir" -name 'claude-*' -type f -mtime +1 -exec rm -f {} + 2>/dev/null
 exit 0

@@ -586,6 +586,15 @@ test("Claude Code settings that cannot be read, or are not there, stop --status-
   }
 });
 
+test("a status line that cannot be connected fails the install, which is otherwise complete", () => {
+  const home = newHome();
+  const dir = person(JSON.stringify({ statusLine: { type: "command", command: "echo mine \\" } }));
+  const result = run("install.sh", ["--status-line", "on", "--yes"], home, { HOME: dir });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /would not run[^]*everything else is installed/);
+  assert.deepEqual(tree(home), INSTALLED);
+});
+
 test("without --status-line nothing of Claude Code's is touched, and --yes says how to connect", () => {
   for (const text of [undefined, "{ not json"]) {
     const home = newHome();
@@ -595,7 +604,7 @@ test("without --status-line nothing of Claude Code's is touched, and --yes says 
     assert.equal(result.status, 0, result.stderr);
     assert.equal(read(dir, ".claude", "settings.json"), before);
     assert.deepEqual(tree(join(dir, ".claude")), ["settings.json"]);
-    assert.equal(result.stdout.includes("install.sh --status-line on"), text === undefined, result.stdout);
+    assert.equal(result.stdout.includes(`bash ${home}/mods/usage/connect.sh on`), text === undefined, result.stdout);
   }
 });
 

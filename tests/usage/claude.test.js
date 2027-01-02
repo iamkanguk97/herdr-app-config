@@ -71,7 +71,7 @@ const listed = (...lines) => newest(lines.map(([seconds, path]) => `${seconds} $
 const cc = (name) => `/home/my name/.cache/ccstatusline/${name}`;
 const ours = (name) => `/home/my name/.cache/herdr-app-config/${name}`;
 
-test("the newest file of each kind is the one to read", () => {
+test("the newest sessions' files and ccstatusline's newest one are read", () => {
   assert.deepEqual(
     listed(
       [1798779000, cc("usage-00000000000000aa.json")],
@@ -82,6 +82,7 @@ test("the newest file of each kind is the one to read", () => {
     ),
     [
       { path: ours("claude-two.json"), at: 1_798_779_200_000 },
+      { path: ours("claude-one.json"), at: 1_798_779_100_000 },
       { path: cc("usage-00000000000000bb.json"), at: 1_798_779_900_000 },
     ],
   );

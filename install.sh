@@ -410,13 +410,13 @@ main() {
     opt_labels+=("Claude Code's 5h and Week limits")
     opt_defaults+=(off)
     opt_values+=("on${RS}off")
-    opt_descs+=("The Usage block gets them from Claude Code, which passes them to its status line command.\\nOn puts a script before that command in ${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json. Your status line looks the same.\\nThe script only keeps the limits in a file on this computer. uninstall.sh takes it out again.")
+    opt_descs+=("The Usage block gets them from Claude Code, which passes them to its status line command.\\nOn puts a script before that command in ${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json. Your status line looks the same. If you have none, Claude Code stops showing some footer hints, such as ? for shortcuts.\\nThe script only keeps the limits in a file on this computer. uninstall.sh takes it out again. This one is not in Settings > Look.")
     connected=$(bash "$src/$CONNECT" check "$home" 2>"$tmp/connect.log") || problem=$(sed 's/^connect.sh: //' "$tmp/connect.log")
   fi
 
   local i j allowed
   if [ ${#flag_keys[@]} -gt 0 ] && [ -z "$json_tool" ]; then
-    die "setting options needs python3, node or jq; run it without option flags and choose in Settings > Look"
+    die "option flags need python3, node or jq; run it without them and choose the layout's options in Settings > Look"
   fi
   for ((i = 0; i < ${#flag_keys[@]}; i++)); do
     key=${flag_keys[i]}
@@ -535,10 +535,11 @@ main() {
     printf 'python3, node or jq was not found, so the options were not asked.\n'
   fi
 
+  local unconnected=0
   if [ -n "$connect" ]; then
-    bash "$home/$CONNECT" "$connect" || true
+    bash "$home/$CONNECT" "$connect" || unconnected=1
   elif [ "$connected" = off ]; then
-    printf 'To show the 5h and Week limits of Claude Code in the Usage block: install.sh --status-line on\n'
+    printf "To show Claude Code's 5h and Week limits in the Usage block: bash %s on\n" "$home/$CONNECT"
   fi
 
   if [ "$have_cli" -eq 0 ]; then
@@ -550,6 +551,7 @@ main() {
     printf 'To see it, open Herdr and pick %s in Settings > Look.\n' "$layout"
   fi
   printf 'Change the options in Settings > Look. Remove everything with uninstall.sh.\n'
+  if [ "$unconnected" -eq 1 ]; then die "Claude Code's status line is as it was (see above); everything else is installed"; fi
 }
 
 main "$@"

@@ -104,6 +104,27 @@ test("a status line drawn again without a new answer leaves the file and its tim
   assert.equal(values(home).spent, 2301);
 });
 
+test("a session seen for the first time has limits as old as its conversation", () => {
+  const home = newHome();
+  const transcript = join(home, "눈 talk.jsonl");
+  writeFileSync(transcript, "{}");
+  const then = new Date(Date.now() - 3 * 3_600_000);
+  utimesSync(transcript, then, then);
+  const age = () => Math.round((Date.now() - statSync(join(folder(home), FILE)).mtimeMs) / 3_600_000);
+  run(home, input({ transcript_path: transcript }));
+  assert.equal(age(), 3);
+  // An answer after that is new, whatever the conversation's file says.
+  run(home, input({ transcript_path: transcript, cost: { total_api_duration_ms: 2400 } }));
+  assert.equal(age(), 0);
+});
+
+test("a new session has no conversation yet, and its limits are new", () => {
+  const home = newHome();
+  run(home, input({ transcript_path: join(home, "not there.jsonl"), cost: { total_api_duration_ms: 0 } }));
+  assert.ok(Date.now() - statSync(join(folder(home), FILE)).mtimeMs < 10_000);
+  assert.equal(values(home).spent, 0);
+});
+
 test("without the time spent on answers every draw counts as new", () => {
   const home = newHome();
   run(home, input({ cost: undefined }));

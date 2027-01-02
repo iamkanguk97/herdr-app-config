@@ -77,7 +77,7 @@ test("the two folders are only listed and ccstatusline's newest account file rea
   assert.deepEqual([command, flag, folders], ["sh", "-c", [OURS, DIR]]);
 });
 
-test("the listing names the newest session's file and ccstatusline's files, with their times", async () => {
+test("the listing names the newest sessions' files and ccstatusline's files, with their times", async () => {
   scene();
   mount();
   const [, args] = host.execs[0];
@@ -90,16 +90,14 @@ test("the listing names the newest session's file and ccstatusline's files, with
       writeFileSync(join(home, path), "{}");
       utimesSync(join(home, path), seconds, seconds);
     };
-    age(".cache/herdr-app-config/claude-b.json", 1_798_779_200);
-    age(".cache/herdr-app-config/claude-a.json", 1_798_779_100);
-    assert.equal(list().stdout, `1798779200 ${home}/.cache/herdr-app-config/claude-b.json\n`);
+    const session = (n) => `.cache/herdr-app-config/claude-${n}.json`;
+    for (let n = 1; n <= 7; n++) age(session(n), 1_798_779_000 + n);
+    const sessions = [7, 6, 5, 4, 3].map((n) => `${1_798_779_000 + n} ${home}/${session(n)}`);
+    assert.deepEqual(list().stdout.trim().split("\n"), sessions);
     age(".cache/ccstatusline/usage-00000000000000aa.json", 1_798_779_000);
     const result = list();
     assert.equal(result.status, 0);
-    assert.deepEqual(result.stdout.trim().split("\n"), [
-      `1798779200 ${home}/.cache/herdr-app-config/claude-b.json`,
-      `1798779000 ${home}/.cache/ccstatusline/usage-00000000000000aa.json`,
-    ]);
+    assert.deepEqual(result.stdout.trim().split("\n"), [...sessions, `1798779000 ${home}/.cache/ccstatusline/usage-00000000000000aa.json`]);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
@@ -198,6 +196,14 @@ test("what Claude Code passed stands without ccstatusline", async () => {
   const view = mount();
   await view.advance(0);
   assert.deepEqual(texts(view.tree()), ["Usage", "1m ago", "Claude Code", "5h", "12%", "2h 41m", "Week", "34%", "3d 6h"]);
+});
+
+test("a limit that the newest session does not have comes from another session", async () => {
+  const weekOnly = JSON.stringify({ spent: 1, rate_limits: { seven_day: JSON.parse(passed(0, 35)).rate_limits.seven_day } });
+  scene({ [SESSION]: [passed(12, 34), 3 * MINUTE], [`${OURS}/claude-two.json`]: [weekOnly, MINUTE], [`${OURS}/claude-three.json`]: ['{"spent":1,"rate_limits":{}}', 0] });
+  const view = mount();
+  await view.advance(0);
+  assert.deepEqual(["5h", "Week"].map((label) => rowTexts(view, label)[1]), ["12%", "35%"]);
 });
 
 test("with both, each limit is the newer one, and only an old one is dimmed", async () => {

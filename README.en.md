@@ -74,20 +74,21 @@ Claude Code does not pass the Fable limit to the status line, so it is shown onl
 **Connecting the status line**: answer `on` to `Claude Code's 5h and Week limits` when installing. You can also connect or disconnect later:
 
 ```sh
-./install.sh --status-line on --yes
-./install.sh --status-line off --yes
+bash ~/.config/herdr-app/mods/usage/connect.sh on
+bash ~/.config/herdr-app/mods/usage/connect.sh off
 ```
 
-- It puts `mods/usage/statusline.sh` before the status line command in `~/.claude/settings.json`. Your own command still runs and the status line looks the same. If you had no status line, the command that goes in prints nothing.
+- It puts `mods/usage/statusline.sh` before the status line command in `~/.claude/settings.json`. Your own command still runs and the status line looks the same.
+- If you had no status line, the command that goes in prints nothing. Claude Code then stops showing some footer hints, such as `? for shortcuts`.
 - From what it is passed, the script keeps only the limits and the time spent on answers, in `~/.cache/herdr-app-config/`. It contacts no server and handles no token.
-- The settings as they were stay beside the file as `settings.json.before-herdr-app-config`. Disconnecting, or `uninstall.sh`, brings your own command back and removes that copy.
-- Claude Code passes these values only for subscriptions such as Pro and Max, and only after a session's first answer.
+- The settings as they were stay beside the file as `settings.json.before-herdr-app-config`. Disconnecting, or `uninstall.sh`, brings your own command back and removes that copy and the limits kept.
+- Claude Code passes these values only for subscriptions such as Pro and Max.
 
 **ccstatusline**: if you already use it, there is nothing to set up. The `usage` mod only reads `~/.cache/ccstatusline/usage-<16 characters>.json`. That file has `5h` and `Week` too, so all three limits show even without connecting the status line. With both, each limit is the more recent of the two. Checked with ccstatusline 2.2.34.
 
 ccstatusline refreshes that file about every 3 minutes when its status line has the `Weekly Fable Usage` item, and rarely without it. So without the item the `Fable` line is often paler.
 
-The `usage` mod reads the files again every 30 seconds. Both are refreshed only while you use Claude Code, so after 10 minutes without it every line turns paler. If you use several Claude Code settings folders (`CLAUDE_CONFIG_DIR`), the values refreshed last are shown. Only the folder `CLAUDE_CONFIG_DIR` names when you install is connected.
+The `usage` mod reads the files again every 30 seconds. Both are refreshed only while you use Claude Code, so after 10 minutes without it every line turns paler. If you use several Claude Code settings folders (`CLAUDE_CONFIG_DIR`), the values refreshed last are shown. Only the folder `CLAUDE_CONFIG_DIR` names when you install is connected, so set it the same way when you uninstall.
 
 ## Install
 
@@ -175,7 +176,6 @@ It removes only the files listed in `.herdr-app-config.files`, after switching t
 - your choices in `settings.json`, and `settings.json.bak`
 - what Herdr saved: the layout's state in `layouts/.state/`, and `seasons.current` and `seasons.applied` in `shared.json`
 - space groups: `space-groups.groups` (the groups), `space-groups.folder` (the default folder) and `space-groups.aside` (the spaces set aside) in `shared.json`, and `data/space-groups/` (which groups are folded, when you saw that an agent finished, and when each space was made)
-- usage: the limits kept in `~/.cache/herdr-app-config/`
 
 ## Development
 

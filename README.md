@@ -74,20 +74,21 @@ Fable 한도는 Claude Code가 상태 줄에 넘겨주지 않아서, ccstatuslin
 **상태 줄 연결**: 설치할 때 `Claude Code's 5h and Week limits` 질문에서 `on`을 고릅니다. 나중에 연결하거나 끊을 수도 있습니다.
 
 ```sh
-./install.sh --status-line on --yes
-./install.sh --status-line off --yes
+bash ~/.config/herdr-app/mods/usage/connect.sh on
+bash ~/.config/herdr-app/mods/usage/connect.sh off
 ```
 
-- `~/.claude/settings.json`의 상태 줄 명령 앞에 `mods/usage/statusline.sh`를 넣습니다. 원래 명령은 그대로 실행되고 상태 줄의 모양도 같습니다. 상태 줄을 쓰지 않았다면 아무것도 출력하지 않는 명령이 들어갑니다.
+- `~/.claude/settings.json`의 상태 줄 명령 앞에 `mods/usage/statusline.sh`를 넣습니다. 원래 명령은 그대로 실행되고 상태 줄의 모양도 같습니다.
+- 상태 줄을 쓰지 않았다면 아무것도 출력하지 않는 명령이 들어갑니다. 이때 Claude Code는 `? for shortcuts` 같은 아래쪽 안내 일부를 보여 주지 않습니다.
 - 스크립트는 넘겨받은 값에서 한도와 응답에 걸린 시간만 `~/.cache/herdr-app-config/`에 저장합니다. 서버에 접속하지 않고 토큰도 다루지 않습니다.
-- 바꾸기 전의 설정은 같은 폴더에 `settings.json.before-herdr-app-config`로 남깁니다. 연결을 끊거나 `uninstall.sh`를 실행하면 원래 명령으로 되돌리고 이 파일을 지웁니다.
-- Claude Code는 Pro나 Max 같은 구독 계정에만, 세션에서 첫 응답을 받은 뒤부터 이 값을 넘겨줍니다.
+- 바꾸기 전의 설정은 같은 폴더에 `settings.json.before-herdr-app-config`로 남깁니다. 연결을 끊거나 `uninstall.sh`를 실행하면 원래 명령으로 되돌리고, 이 파일과 저장한 한도를 지웁니다.
+- Claude Code는 Pro나 Max 같은 구독 계정에만 이 값을 넘겨줍니다.
 
 **ccstatusline**: 이미 쓰고 있으면 따로 할 일이 없습니다. `usage` mod가 `~/.cache/ccstatusline/usage-<16자리>.json`을 읽기만 합니다. 이 파일에는 `5h`와 `Week`도 있어서, 상태 줄을 연결하지 않아도 세 한도가 나옵니다. 둘 다 있으면 한도마다 더 최근 값을 씁니다. ccstatusline 2.2.34에서 확인했습니다.
 
 ccstatusline은 상태 줄에 `Weekly Fable Usage` 항목이 있으면 이 파일을 약 3분마다 갱신하고, 없으면 드물게 갱신합니다. 그래서 이 항목이 없으면 `Fable` 줄의 색이 자주 옅어집니다.
 
-`usage` mod는 파일을 30초마다 다시 읽습니다. 두 파일 모두 Claude Code를 쓰는 동안에만 갱신되므로, 10분 넘게 쓰지 않으면 모든 줄의 색이 옅어집니다. Claude Code의 설정 폴더(`CLAUDE_CONFIG_DIR`)를 여러 개 쓰면 마지막에 갱신된 쪽의 값이 나옵니다. 상태 줄은 설치할 때의 `CLAUDE_CONFIG_DIR` 폴더에만 연결합니다.
+`usage` mod는 파일을 30초마다 다시 읽습니다. 두 파일 모두 Claude Code를 쓰는 동안에만 갱신되므로, 10분 넘게 쓰지 않으면 모든 줄의 색이 옅어집니다. Claude Code의 설정 폴더(`CLAUDE_CONFIG_DIR`)를 여러 개 쓰면 마지막에 갱신된 쪽의 값이 나옵니다. 상태 줄은 설치할 때의 `CLAUDE_CONFIG_DIR` 폴더에만 연결하니, 제거할 때도 같은 값을 주어야 합니다.
 
 ## 설치
 
@@ -175,7 +176,6 @@ curl -fsSL https://raw.githubusercontent.com/iamkanguk97/herdr-app-config/main/u
 - `settings.json`에 저장된 선택과 `settings.json.bak`
 - Herdr가 저장해 둔 상태: `layouts/.state/`의 레이아웃 상태, `shared.json`의 `seasons.current`와 `seasons.applied`
 - Space 그룹: `shared.json`의 `space-groups.groups`(그룹), `space-groups.folder`(기본 폴더), `space-groups.aside`(치워 둔 space), `data/space-groups/`(접어 둔 그룹, 끝난 것을 본 시각, space를 만든 시각)
-- 사용량: `~/.cache/herdr-app-config/`에 저장한 한도
 
 ## 개발
 

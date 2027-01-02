@@ -5,7 +5,7 @@ import {
   chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const MOD = fileURLToPath(new URL("../../mods/usage/", import.meta.url));
@@ -20,7 +20,7 @@ const usable = (tool) => Boolean(TOOLS[tool]) && spawnSync(TOOLS[tool], ["--vers
 // A PATH with what the scripts use and one JSON tool.
 function bin(...tools) {
   const dir = mkdtempSync(join(work, "bin-"));
-  for (const name of ["cat", "cp", "dirname", "find", "mkdir", "mv", "readlink", "rm", "sed", "sh", "tr"]) symlinkSync(find(name), join(dir, name));
+  for (const name of ["cat", "cp", "dirname", "find", "grep", "mkdir", "mv", "readlink", "rm", "rmdir", "sed", "sh", "touch", "tr"]) symlinkSync(find(name), join(dir, name));
   for (const tool of tools) symlinkSync(TOOLS[tool], join(dir, tool));
   return dir;
 }
@@ -60,6 +60,9 @@ function draw(dir) {
   return [result.status, result.stdout.trim()];
 }
 const keptLimits = (dir) => JSON.parse(readFileSync(join(dir, ".cache/herdr-app-config/claude-s1.json"), "utf8")).rate_limits;
+// The files in the person's HOME.
+const left = (dir) => readdirSync(dir, { recursive: true, withFileTypes: true }).filter((entry) => !entry.isDirectory())
+  .map((entry) => join(relative(dir, entry.parentPath), entry.name)).sort();
 const LIMITS = { five_hour: { used_percentage: 7, resets_at: 1 } };
 
 // Several commands, both kinds of quotes, a backslash, a dollar and a comment at the end.
@@ -89,7 +92,7 @@ for (const tool of Object.keys(TOOLS)) {
 
     done(home, dir, "off", { path });
     assert.equal(text(dir), before);
-    assert.ok(!existsSync(join(dir, ".claude", BACKUP)));
+    assert.deepEqual(left(dir), [".claude/settings.json"]);
   });
 
   test(`without a status line the script goes in alone and shows nothing (${tool})`, { skip }, () => {
@@ -130,12 +133,79 @@ test("the exit code and an input nobody reads are as without the script", () => 
   assert.deepEqual(keptLimits(dir), LIMITS);
 });
 
-test("the status line still shows when the script is gone", () => {
+test("the status line is as before when the script is gone", () => {
+  for (const [settings, shown] of [[SETTINGS, "[a b]"], [{}, ""]]) {
+    const home = herdr();
+    const dir = person(settings);
+    done(home, dir, "on");
+    rmSync(join(home, "mods"), { recursive: true });
+    assert.deepEqual(draw(dir), [0, shown]);
+  }
+});
+
+test("off clears what connecting left, even when the command has been replaced since", () => {
   const home = herdr();
   const dir = person(SETTINGS);
   done(home, dir, "on");
-  rmSync(join(home, "mods"), { recursive: true });
-  assert.deepEqual(draw(dir), [0, "[a b]"]);
+  draw(dir);
+  const replaced = { ...SETTINGS, statusLine: { type: "command", command: "echo new" } };
+  writeFileSync(join(dir, ".claude", "settings.json"), JSON.stringify(replaced));
+  done(home, dir, "off");
+  assert.deepEqual(claude(dir), replaced);
+  assert.deepEqual(left(dir), [".claude/settings.json"]);
+});
+
+test("settings that cannot be written are left alone, with nothing beside them", { skip: process.getuid?.() === 0 && "root may write anything" }, () => {
+  const home = herdr();
+  const dir = person(SETTINGS);
+  const before = text(dir);
+  for (const [path, mode, back] of [[".claude/settings.json", 0o444, 0o644], [".claude", 0o555, 0o755]]) {
+    chmodSync(join(dir, path), mode);
+    const on = connect(home, dir, "on");
+    chmodSync(join(dir, path), back);
+    assert.equal(on.status, 1);
+    assert.match(on.stderr, /^connect\.sh: cannot write .*\n$/);
+    assert.equal(text(dir), before);
+    assert.deepEqual(left(dir), [".claude/settings.json"]);
+  }
+  done(home, dir, "on");
+});
+
+test("a command that would break behind the script is refused", () => {
+  for (const mine of ["cat <<EOF\nmine\nEOF x", "echo mine \\"]) {
+    const home = herdr();
+    const dir = person({ statusLine: { type: "command", command: mine } });
+    const on = connect(home, dir, "on");
+    assert.equal(on.status, 1, mine);
+    assert.match(on.stderr, /would not run/);
+    assert.equal(command(dir), mine);
+    assert.deepEqual(left(dir), [".claude/settings.json"]);
+  }
+});
+
+test("settings that another program saves in the meantime are not overwritten", () => {
+  const home = herdr();
+  const dir = person(SETTINGS);
+  // A node that saves the settings just after the new ones have been worked out from the old.
+  const path = bin();
+  const other = JSON.stringify({ theme: "light" });
+  writeFileSync(join(path, "node"), `#!/bin/sh\n'${process.execPath}' "$@"; code=$?\ncase "$*" in *"delete data.statusLine"*) printf '%s' '${other}' >'${join(dir, ".claude", "settings.json")}' ;; esac\nexit $code\n`, { mode: 0o755 });
+  const on = connect(home, dir, "on", { path });
+  assert.equal(on.status, 1);
+  assert.match(on.stderr, /changed in the meantime/);
+  assert.equal(text(dir), other);
+  assert.deepEqual(left(dir), [".claude/settings.json"]);
+});
+
+test("without a JSON tool off says what is left to do by hand, if anything", () => {
+  const home = herdr();
+  const dir = person(SETTINGS);
+  const path = bin();
+  done(home, dir, "off", { path });
+  done(home, dir, "on");
+  const off = connect(home, dir, "off", { path });
+  assert.equal(off.status, 1);
+  assert.match(off.stderr, /python3, node or jq.*by hand/);
 });
 
 test("a Herdr home with a quote, a space and a bracket in its name", () => {
@@ -156,8 +226,10 @@ test("another Herdr home takes the first one's place, and the first leaves the o
   done(second, dir, "on");
   const now = command(dir);
   assert.ok(now.includes(second) && !now.includes(first), now);
+  draw(dir);
   done(first, dir, "off");
   assert.equal(command(dir), now);
+  assert.deepEqual(left(dir), [".cache/herdr-app-config/claude-s1.json", ".claude/settings.json", `.claude/${BACKUP}`]);
   done(second, dir, "off");
   assert.deepEqual(claude(dir), SETTINGS);
 });
