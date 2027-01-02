@@ -59,10 +59,11 @@
       "size": { "px": 240 },
       "min": 40,
       "max": 480,
+      "resizable": false,
       "divider": { "width": 1, "color": "border" },
       "children": [
         { "id": "spaces", "type": "block", "content": { "mod": "space-groups" } },
-        { "id": "agents", "type": "block", "content": { "mod": "agents" } }
+        { "id": "usage", "type": "block", "size": { "px": 122 }, "content": { "mod": "usage", "props": { "block": "usage" } } }
       ]
     },
     {

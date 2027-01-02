@@ -2,6 +2,7 @@
 set -euo pipefail
 
 MANIFEST=".herdr-app-config.files"
+CONNECT="mods/usage/connect.sh"
 
 home=""
 
@@ -10,7 +11,9 @@ usage() {
 Usage: uninstall.sh
 
 Removes the files install.sh put into the Herdr home (HERDR_APP_HOME, else
-~/.config/herdr-app) and the notifier app made from them, and nothing else. Your choices in settings.json and what
+~/.config/herdr-app) and the notifier app made from them, and nothing else. If
+install.sh changed the status line command in Claude Code's settings, the one
+from before is back. Your choices in settings.json and what
 Herdr saved for the layout stay.
 EOF
 }
@@ -65,6 +68,9 @@ main() {
   if [ -n "$shown" ] && grep -Fxq -- "layouts/$shown.json" "$manifest"; then
     herdr-app "do" layout.switch --name main >/dev/null 2>&1 || true
   fi
+
+  # Claude Code would go on naming a script that is no longer there.
+  if grep -Fxq -- "$CONNECT" "$manifest" && [ -f "$home/$CONNECT" ]; then bash "$home/$CONNECT" off || true; fi
 
   while IFS= read -r f; do files+=("$f"); done <"$manifest"
   remove "${files[@]}"

@@ -2,10 +2,11 @@
 
 [한국어](README.md)
 
-My setup for the [Herdr](https://herdr.dev) app. For now it holds five things:
+My setup for the [Herdr](https://herdr.dev) app. For now it holds six things:
 
 - **Seasons**: the window's colors follow the season, and cherry petals, fireflies, maple leaves or snow drift over the window.
 - **Space groups**: the sidebar's spaces go in groups with a name and a color.
+- **Usage**: how much of Claude Code's plan limits you have used, at the bottom of the sidebar.
 - **Notification cards**: a card at the top right of the Herdr window tells you when an agent finishes or waits for you.
 - **Mac notifications**: macOS tells you when an agent finishes or waits for you while you are in another app.
 - **To-dos**: a panel on the right of the window keeps a to-do list for each project.
@@ -27,7 +28,7 @@ My setup for the [Herdr](https://herdr.dev) app. For now it holds five things:
 
 ## Space groups
 
-In the `seasons-lab` layout the `space-groups` mod draws the Spaces list in place of Herdr's own.
+In the `seasons-lab` layout the `space-groups` mod draws the Spaces list in place of Herdr's own. The layout has no Agents list: the icon before a space's name shows what its agents are doing.
 
 - **Make a group**: click + above the list and choose `New group`. Type a name and pick one of six colors. To change them later, or to ungroup, right-click the group's row.
 - **Add a space**: drag it onto the group, or right-click it and choose `Add to "group name"`.
@@ -52,6 +53,45 @@ Choose from the + menu. Right-clicking an empty part of the list opens the same 
 | `Set default folder…` | sets the default folder, which is then shown beside `New space` |
 
 A new space made here goes at the end of the list, except one in a worktree, which goes under its main checkout's space. `New space` on a group's row opens in the same default folder. In a group on another computer it is made on that computer, without the default folder. `cmd-n` is still Herdr's own command and does not use the default folder.
+
+## Usage
+
+In the `seasons-lab` layout the `usage` mod shows Claude Code's plan limits under the Spaces list. Each limit is one line: its name, a bar, the share used and the time left until it resets.
+
+- **Limits**: `5h` is the five-hour limit, `Week` the weekly one, and `Fable` the weekly limit for the Fable model alone. A limit without a value is not shown, and with none of the three the whole block is hidden.
+- **Tick**: the vertical line on a bar marks how much of the limit's period has gone by. A bar that reaches past it means you have used more than the time gone by would suggest.
+- **Colors**: the bar and the share turn yellow at 75% and red at 90%. When a limit is used up, `5h used up` or the like appears beside `Claude Code`.
+- **Refresh time**: `2m ago` at the top right means the latest value is two minutes old. After 10 minutes it turns yellow. A limit whose own value is over 10 minutes old turns paler, that line alone.
+- **Details**: point at a line to see when the limit resets and how much of its period has gone by. A paler line also says how old its value is.
+- **Narrow sidebar**: below 200 px the time left goes, and below 160 px only the icon and the `5h` share are left. A red dot on the icon means another limit is at 90% or more. While the sidebar is hidden, so is the usage.
+
+### Where the values come from
+
+| Limit | Source | Needs |
+|---|---|---|
+| `5h`, `Week` | what Claude Code passes to its status line command | connecting Claude Code's status line |
+| `Fable` | the file [ccstatusline](https://github.com/sirmalloc/ccstatusline) keeps | ccstatusline (optional) |
+
+Claude Code does not pass the Fable limit to the status line, so it is shown only when ccstatusline has saved it. Asking Anthropic's server directly would mean using Claude Code's login token, and the [official documentation](https://code.claude.com/docs/en/legal-and-compliance) tells developers not to collect, store or intermediate such tokens, so this setup does not. ccstatusline does ask the server with that token; whether to use it is up to you.
+
+**Connecting the status line**: answer `on` to `Claude Code's 5h and Week limits` when installing. You can also connect or disconnect later:
+
+```sh
+bash ~/.config/herdr-app/mods/usage/connect.sh on
+bash ~/.config/herdr-app/mods/usage/connect.sh off
+```
+
+- It puts `mods/usage/statusline.sh` before the status line command in `~/.claude/settings.json`. Your own command still runs and the status line looks the same.
+- If you had no status line, the command that goes in prints nothing. Claude Code then stops showing some footer hints, such as `? for shortcuts`.
+- From what it is passed, the script keeps only the limits and the time spent on answers, in `~/.cache/herdr-app-config/`. It contacts no server and handles no token.
+- The settings as they were stay beside the file as `settings.json.before-herdr-app-config`. Disconnecting, or `uninstall.sh`, brings your own command back and removes that copy and the limits kept.
+- Claude Code passes these values only for subscriptions such as Pro and Max.
+
+**ccstatusline**: if you already use it, there is nothing to set up. The `usage` mod only reads `~/.cache/ccstatusline/usage-<16 characters>.json`. That file has `5h` and `Week` too, so all three limits show even without connecting the status line. With both, each limit is the more recent of the two. Checked with ccstatusline 2.2.34.
+
+ccstatusline refreshes that file about every 3 minutes when its status line has the `Weekly Fable Usage` item, and rarely without it. So without the item the `Fable` line is often paler.
+
+The `usage` mod reads the files again every 30 seconds. Both are refreshed only while you use Claude Code, so after 10 minutes without it every line turns paler. If you use several Claude Code settings folders (`CLAUDE_CONFIG_DIR`), the values refreshed last are shown. Only the folder `CLAUDE_CONFIG_DIR` names when you install is connected, so set it the same way when you uninstall.
 
 ## Notification cards
 
@@ -179,6 +219,7 @@ What the script does:
 - Lists what it installed in `.herdr-app-config.files` in the Herdr home. Run again, it updates only those files.
 - Before copying, checks that the mods pass `herdr-app check` on your Herdr.
 - Asks each option. Move with ↑ and ↓ and press Enter. The pointer starts on the current choice, and Enter without moving leaves that option as it is. Only what you change is written, to `layouts.<layout>.<option>` in `settings.json`; the file as it was is kept as `settings.json.bak`.
+- If Claude Code's settings folder is there, asks last whether to connect its status line. Unless you choose `on`, Claude Code's settings are left alone. [Where the values come from](#where-the-values-come-from) says what it does.
 - Switches to the installed layout. Your own layout stays; pick it again in Settings > Look.
 - Leaves `keys.json` alone.
 
@@ -236,7 +277,7 @@ Without a clone:
 curl -fsSL https://raw.githubusercontent.com/iamkanguk97/herdr-app-config/main/uninstall.sh | bash
 ```
 
-It removes only the files listed in `.herdr-app-config.files` and the notifier app in `data/away-alert/`, after switching to the `main` layout if an installed one is shown. It leaves:
+It removes only the files listed in `.herdr-app-config.files` and the notifier app in `data/away-alert/`, after switching to the `main` layout if an installed one is shown. If you connected Claude Code's status line, your own command is back. It leaves:
 
 - your choices in `settings.json`, and `settings.json.bak`
 - what Herdr saved: the layout's state in `layouts/.state/`, and `seasons.current` and `seasons.applied` in `shared.json`
@@ -250,6 +291,7 @@ It removes only the files listed in `.herdr-app-config.files` and the notifier a
 npm test                       # Node 22 or later; the install-screen tests are skipped without python3
 herdr-app check mods/seasons
 herdr-app check mods/space-groups
+herdr-app check mods/usage
 herdr-app check mods/agent-cards
 herdr-app check mods/away-alert
 herdr-app check mods/todo-button
@@ -273,6 +315,11 @@ herdr-app check mods/todo
 | `mods/space-groups/finished.js` | remembers when you saw that an agent finished, and decides how long the gray badge shows |
 | `mods/space-groups/rows.js`, `view.js`, `menu.js`, `fold.js`, `colors.js` | the list's rows, how they look, menus, folding and colors |
 | `mods/space-groups/main.js` | connects these to Herdr and draws the list |
+| `mods/usage/statusline.sh` | keeps the limits Claude Code passes to its status line command in a file |
+| `mods/usage/connect.sh` | puts that script into Claude Code's status line command and takes it out |
+| `mods/usage/claude.js` | turns that file and ccstatusline's into a list of limits; nothing else knows their shapes |
+| `mods/usage/limits.js`, `words.js`, `view.js` | decide each limit's level, the texts, what each state shows and the block's height |
+| `mods/usage/main.js` | reads the file and draws the limits |
 | `mods/agent-cards/cards.js` | decides which cards show and for how long, and the task and time on them |
 | `mods/agent-cards/main.js` | takes Herdr's notifications and draws them as cards |
 | `mods/away-alert/changes.js` | picks out the agents that finished or wait for you and writes the notification |
@@ -299,8 +346,9 @@ herdr-app check mods/todo
 - The code was written from the documentation Herdr provides (`AGENTS.md`, `herdr.d.ts`, `gpui-kit.d.ts`).
 - The idea of drawing effects over the whole window comes from [speardragon/herdr-app-config](https://github.com/speardragon/herdr-app-config): a floating block of no size whose particles overflow it, and the window size read from `window.json`.
 - Space groups take their idea from Chrome's tab groups. The list looks and behaves like Herdr's own Spaces list; parts of that mod's code were read to check how it behaves, and none was copied.
+- What Claude Code passes to the status line command is read as its [documentation](https://code.claude.com/docs/en/statusline) describes. The shape of ccstatusline's file was learned from its code. None of that code was copied.
 - The to-do panel's features were chosen after looking at `over9k-todo` in [herunan/herdr-over9k](https://github.com/herunan/herdr-over9k) (MIT). While designing, that repository's `README.md`, `over9k-todo/RECIPE.md`, `LICENSE`, `preview.png`, `todo-core.js` and `todo-hook.sh` were read. Its panel code, `main.js`, and `todo.sh`, `setup.sh` and `todo-cross.py` were not opened. No code was taken; this one was written new.
-- The particle shapes and icons (SVG) were drawn for this repository.
+- The particle shapes and icons (SVG) were drawn for this repository, except the agents' logos, which are the ones that come with Herdr.
 
 ## License
 

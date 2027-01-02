@@ -24,6 +24,8 @@ export function reset(options) {
     answers: {},
     // What `herdr-app <args>` answers: an ExecResult, or a throw when it cannot start.
     herdrApp: async () => ({ code: 0, stdout: "{}", stderr: "" }),
+    // What `sh` answers, as herdrApp does for `herdr-app`.
+    sh: async () => ({ code: 0, stdout: "", stderr: "" }),
     runs: [],
     writes: [],
     overlays: [],
@@ -177,6 +179,7 @@ const CLEAN = { code: 0, stdout: "", stderr: "" };
 export const exec = async (command, args, options) => {
   host.execs.push([command, args, options]);
   if (command === "herdr-app") return host.herdrApp(args);
+  if (command === "sh") return host.sh(args);
   if (command in host.answers) return host.answers[command];
   if (command === "find") {
     if (host.findFails) throw new Error("find cannot start");

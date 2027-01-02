@@ -3,6 +3,7 @@ set -euo pipefail
 
 TARBALL="${HERDR_APP_CONFIG_TARBALL:-https://github.com/iamkanguk97/herdr-app-config/archive/refs/heads/main.tar.gz}"
 MANIFEST=".herdr-app-config.files"
+CONNECT="mods/usage/connect.sh"
 # Empty when the script is piped into bash. Read here: inside a function bash 5 reports "bash".
 SELF="${BASH_SOURCE[0]:-}"
 US=$'\x1f'
@@ -32,6 +33,9 @@ it again updates the files it installed.
   -y, --yes            ask nothing and leave the options as they are
   --<option> <value>   set an option of the layout, for example
                        --season winter --effects light --season-colors off
+  --status-line on     have Claude Code's status line command keep the 5h and
+                       Week limits for the Usage block (changes
+                       ~/.claude/settings.json); off undoes it
   -h, --help           show this help
 
 Without --yes, each option not given as a flag is asked in the terminal.
@@ -398,9 +402,21 @@ main() {
     done < <(read_options "${layouts[0]}")
   fi
 
+  # Not an option of the layout, but given and asked like one.
+  local connected=none connect="" problem=""
+  if [ -n "$json_tool" ] && [ -f "$src/$CONNECT" ]; then
+    opt_keys+=(status_line)
+    opt_kinds+=(switch)
+    opt_labels+=("Claude Code's 5h and Week limits")
+    opt_defaults+=(off)
+    opt_values+=("on${RS}off")
+    opt_descs+=("The Usage block gets them from Claude Code, which passes them to its status line command.\\nOn puts a script before that command in ${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json. Your status line looks the same. If you have none, Claude Code stops showing some footer hints, such as ? for shortcuts.\\nThe script only keeps the limits in a file on this computer. uninstall.sh takes it out again. This one is not in Settings > Look.")
+    connected=$(bash "$src/$CONNECT" check "$home" 2>"$tmp/connect.log") || problem=$(sed 's/^connect.sh: //' "$tmp/connect.log")
+  fi
+
   local i j allowed
   if [ ${#flag_keys[@]} -gt 0 ] && [ -z "$json_tool" ]; then
-    die "setting options needs python3, node or jq; run it without option flags and choose in Settings > Look"
+    die "option flags need python3, node or jq; run it without them and choose the layout's options in Settings > Look"
   fi
   for ((i = 0; i < ${#flag_keys[@]}; i++)); do
     key=${flag_keys[i]}
@@ -409,6 +425,12 @@ main() {
     IFS=$RS read -r -a allowed <<<"${opt_values[j]}"
     contains "$value" "${allowed[@]}" || die "--${key//_/-} $value: choose one of $(join ", " "${allowed[@]}")"
     chosen+=("$key" "${opt_kinds[j]}" "$value")
+    if [ "$key" = status_line ]; then
+      if [ "$value" = on ] && [ "$connected" = none ] && [ -z "$problem" ]; then
+        problem="no Claude Code settings folder at ${CLAUDE_CONFIG_DIR:-~/.claude} (run Claude Code once, or set CLAUDE_CONFIG_DIR)"
+      fi
+      if [ -n "$problem" ]; then die "$problem; nothing was changed"; fi
+    fi
   done
 
   printf '%s\n' "${files[@]}" >"$tmp/files"
@@ -463,6 +485,7 @@ main() {
     fi
     for ((i = 0; i < ${#opt_keys[@]}; i++)); do
       if contains "${opt_keys[i]}" ${flag_keys[@]+"${flag_keys[@]}"}; then continue; fi
+      if [ "${opt_keys[i]}" = status_line ] && [ "$connected" != off ]; then continue; fi
       number=$((number + 1))
       if [ "$listing" -eq 1 ]; then choose "$i" "$number"; else ask "$i" "$number"; fi
     done
@@ -470,6 +493,12 @@ main() {
     printf '\n' >&3
     exec 3>&-
   fi
+
+  local own=()
+  for ((i = 0; i < ${#chosen[@]}; i += 3)); do
+    if [ "${chosen[i]}" = status_line ]; then connect=${chosen[i + 2]}; else own+=("${chosen[@]:i:3}"); fi
+  done
+  chosen=(${own[@]+"${own[@]}"})
 
   if [ ${#chosen[@]} -gt 0 ]; then
     { if [ -f "$settings" ]; then cat "$settings"; else printf '{}\n'; fi; } |
@@ -506,6 +535,13 @@ main() {
     printf 'python3, node or jq was not found, so the options were not asked.\n'
   fi
 
+  local unconnected=0
+  if [ -n "$connect" ]; then
+    bash "$home/$CONNECT" "$connect" || unconnected=1
+  elif [ "$connected" = off ]; then
+    printf "To show Claude Code's 5h and Week limits in the Usage block: bash %s on\n" "$home/$CONNECT"
+  fi
+
   if [ "$have_cli" -eq 0 ]; then
     printf 'herdr-app is not on PATH, so the mods were not checked.\n'
   fi
@@ -515,6 +551,7 @@ main() {
     printf 'To see it, open Herdr and pick %s in Settings > Look.\n' "$layout"
   fi
   printf 'Change the options in Settings > Look. Remove everything with uninstall.sh.\n'
+  if [ "$unconnected" -eq 1 ]; then die "Claude Code's status line is as it was (see above); everything else is installed"; fi
 }
 
 main "$@"
